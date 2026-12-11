@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { requireAuth } = require('../auth');
 
 // GET /api/activity-log (Newest first, immutable, persistent)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { role, department, action, search, date, limit, offset } = req.query;
     const l = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500);
@@ -41,7 +41,7 @@ router.get('/', requireAuth, (req, res) => {
 
     // Get total count matching criteria
     const totalStmt = db.prepare(`SELECT COUNT(*) as count FROM activity_logs ${whereClause}`);
-    const totalCount = totalStmt.get(...params).count;
+    const totalCount = (await totalStmt.get(...params)).count;
 
     // Fetch entries: newest first
     const dataStmt = db.prepare(`
@@ -64,11 +64,11 @@ router.get('/', requireAuth, (req, res) => {
       LIMIT ? OFFSET ?
     `);
 
-    const logs = dataStmt.all(...params, l, o);
+    const logs = await dataStmt.all(...params, l, o);
 
     // Get distinct filter values for quick-filtering
-    const departments = db.prepare('SELECT DISTINCT department FROM activity_logs WHERE department IS NOT NULL ORDER BY department ASC').all().map(r => r.department);
-    const roles = db.prepare('SELECT DISTINCT role FROM activity_logs WHERE role IS NOT NULL ORDER BY role ASC').all().map(r => r.role);
+    const departments = (await db.prepare('SELECT DISTINCT department FROM activity_logs WHERE department IS NOT NULL ORDER BY department ASC').all()).map(r => r.department);
+    const roles = (await db.prepare('SELECT DISTINCT role FROM activity_logs WHERE role IS NOT NULL ORDER BY role ASC').all()).map(r => r.role);
 
     return res.json({
       success: true,

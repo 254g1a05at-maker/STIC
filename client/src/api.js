@@ -1282,7 +1282,8 @@ async function request(endpoint, options = {}) {
       }
     } catch (sbErr) {
       console.warn('[Supabase Cloud Request Failed, attempting local fallback]', sbErr);
-      if (sbErr.message && !sbErr.message.includes('fetch') && !sbErr.message.includes('network') && !sbErr.message.includes('Failed to fetch')) {
+      const errMsg = (sbErr.message || '').toLowerCase();
+      if (errMsg && !errMsg.includes('fetch') && !errMsg.includes('network') && !errMsg.includes('load failed')) {
         throw sbErr;
       }
     }

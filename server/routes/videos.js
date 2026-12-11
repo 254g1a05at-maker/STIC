@@ -5,10 +5,10 @@ const path = require('path');
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload, uploadsBase } = require('../upload');
+const { upload, saveUploadedFile, removeStoredFile } = require('../upload');
 
 // GET /api/videos (list with optional program_id filter)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { program_id } = req.query;
     let query = `
@@ -24,7 +24,7 @@ router.get('/', requireAuth, (req, res) => {
     }
 
     query += ` ORDER BY v.id DESC`;
-    const videos = db.prepare(query).all(...params);
+    const videos = await db.prepare(query).all(...params);
     return res.json({ success: true, count: videos.length, data: videos });
   } catch (err) {
     console.error('[VIDEOS GET ERROR]', err);
@@ -33,7 +33,7 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // POST /api/videos (create video via URL or file upload)
-router.post('/', requireAuth, upload.single('video'), (req, res) => {
+router.post('/', requireAuth, upload.single('video'), async (req, res) => {
   try {
     const { title, description, video_url, program_id } = req.body;
 
@@ -45,7 +45,7 @@ router.post('/', requireAuth, upload.single('video'), (req, res) => {
     let videoType = 'link';
 
     if (req.file) {
-      finalUrl = `/uploads/videos/${req.file.filename}`;
+      finalUrl = await saveUploadedFile(req.file, 'videos');
       videoType = 'file';
     } else if (video_url && video_url.trim()) {
       finalUrl = video_url.trim();
@@ -56,7 +56,7 @@ router.post('/', requireAuth, upload.single('video'), (req, res) => {
 
     const progId = program_id ? Number(program_id) : null;
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO videos (program_id, title, description, video_url, video_type, uploaded_by, is_demo)
       VALUES (?, ?, ?, ?, ?, ?, 0)
     `).run(
@@ -69,7 +69,7 @@ router.post('/', requireAuth, upload.single('video'), (req, res) => {
     );
 
     const videoId = result.lastInsertRowid;
-    const created = db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
+    const created = await db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
 
     logActivity(req, {
       department: 'Videos Archive',
@@ -96,17 +96,17 @@ router.post('/', requireAuth, upload.single('video'), (req, res) => {
 });
 
 // PUT /api/videos/:id (edit video details)
-router.put('/:id', requireAuth, (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const videoId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
+    const existing = await db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Video not found.' });
     }
 
     const { title, description, video_url, program_id } = req.body;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE videos SET
         title = COALESCE(?, title),
         description = ?,
@@ -121,7 +121,7 @@ router.put('/:id', requireAuth, (req, res) => {
       videoId
     );
 
-    const updated = db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
+    const updated = await db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
 
     logActivity(req, {
       department: 'Videos Archive',
@@ -149,22 +149,17 @@ router.put('/:id', requireAuth, (req, res) => {
 });
 
 // DELETE /api/videos/:id
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const videoId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
+    const existing = await db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Video not found.' });
     }
 
-    if (existing.video_url && existing.video_url.startsWith('/uploads/')) {
-      const localFilePath = path.join(uploadsBase, existing.video_url.replace('/uploads/', ''));
-      if (fs.existsSync(localFilePath)) {
-        try { fs.unlinkSync(localFilePath); } catch (e) { /* ignore */ }
-      }
-    }
+    await removeStoredFile(existing.video_url);
 
-    db.prepare('DELETE FROM videos WHERE id = ?').run(videoId);
+    await db.prepare('DELETE FROM videos WHERE id = ?').run(videoId);
 
     logActivity(req, {
       department: 'Videos Archive',

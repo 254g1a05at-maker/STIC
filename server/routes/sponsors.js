@@ -3,10 +3,10 @@ const router = express.Router();
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload } = require('../upload');
+const { upload, saveUploadedFile } = require('../upload');
 
 // GET /api/sponsors (list all sponsors with program info & total sum)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { program_id, search } = req.query;
 
@@ -31,8 +31,8 @@ router.get('/', requireAuth, (req, res) => {
 
     query += ` ORDER BY s.sponsorship_date DESC, s.id DESC`;
 
-    const sponsors = db.prepare(query).all(...params);
-    const totalAmount = db.prepare('SELECT COALESCE(SUM(amount), 0) as total FROM sponsors').get().total;
+    const sponsors = await db.prepare(query).all(...params);
+    const totalAmount = (await db.prepare('SELECT COALESCE(SUM(amount), 0) as total FROM sponsors').get()).total;
 
     return res.json({
       success: true,
@@ -47,7 +47,7 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // POST /api/sponsors (create sponsor with agreement upload)
-router.post('/', requireAuth, upload.single('agreement'), (req, res) => {
+router.post('/', requireAuth, upload.single('agreement'), async (req, res) => {
   try {
     const {
       sponsor_name,
@@ -68,13 +68,13 @@ router.post('/', requireAuth, upload.single('agreement'), (req, res) => {
 
     let agreement = agreement_url || null;
     if (req.file) {
-      agreement = `/uploads/documents/${req.file.filename}`;
+      agreement = await saveUploadedFile(req.file, 'documents');
     }
 
     const progId = program_id ? Number(program_id) : null;
     const amt = amount ? parseFloat(amount) : 0;
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO sponsors (
         program_id, sponsor_name, contact_person, phone, email, 
         amount, sponsorship_date, sponsorship_type, agreement_url, 
@@ -94,7 +94,7 @@ router.post('/', requireAuth, upload.single('agreement'), (req, res) => {
     );
 
     const sponsorId = result.lastInsertRowid;
-    const created = db.prepare(`
+    const created = await db.prepare(`
       SELECT s.*, p.name as program_name 
       FROM sponsors s 
       LEFT JOIN programs p ON s.program_id = p.id 
@@ -128,10 +128,10 @@ router.post('/', requireAuth, upload.single('agreement'), (req, res) => {
 });
 
 // PUT /api/sponsors/:id (edit sponsor)
-router.put('/:id', requireAuth, upload.single('agreement'), (req, res) => {
+router.put('/:id', requireAuth, upload.single('agreement'), async (req, res) => {
   try {
     const sponsorId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM sponsors WHERE id = ?').get(sponsorId);
+    const existing = await db.prepare('SELECT * FROM sponsors WHERE id = ?').get(sponsorId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Sponsor not found.' });
     }
@@ -151,7 +151,7 @@ router.put('/:id', requireAuth, upload.single('agreement'), (req, res) => {
 
     let agreement = existing.agreement_url;
     if (req.file) {
-      agreement = `/uploads/documents/${req.file.filename}`;
+      agreement = await saveUploadedFile(req.file, 'documents');
     } else if (agreement_url !== undefined) {
       agreement = agreement_url;
     }
@@ -159,7 +159,7 @@ router.put('/:id', requireAuth, upload.single('agreement'), (req, res) => {
     const progId = program_id !== undefined ? (program_id ? Number(program_id) : null) : existing.program_id;
     const amt = amount !== undefined ? parseFloat(amount) : existing.amount;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE sponsors SET
         program_id = ?,
         sponsor_name = COALESCE(?, sponsor_name),
@@ -187,7 +187,7 @@ router.put('/:id', requireAuth, upload.single('agreement'), (req, res) => {
       sponsorId
     );
 
-    const updated = db.prepare(`
+    const updated = await db.prepare(`
       SELECT s.*, p.name as program_name 
       FROM sponsors s 
       LEFT JOIN programs p ON s.program_id = p.id 
@@ -230,15 +230,15 @@ router.put('/:id', requireAuth, upload.single('agreement'), (req, res) => {
 });
 
 // DELETE /api/sponsors/:id
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const sponsorId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM sponsors WHERE id = ?').get(sponsorId);
+    const existing = await db.prepare('SELECT * FROM sponsors WHERE id = ?').get(sponsorId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Sponsor not found.' });
     }
 
-    db.prepare('DELETE FROM sponsors WHERE id = ?').run(sponsorId);
+    await db.prepare('DELETE FROM sponsors WHERE id = ?').run(sponsorId);
 
     logActivity(req, {
       department: 'Sponsorships',

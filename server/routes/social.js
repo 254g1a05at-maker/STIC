@@ -3,7 +3,7 @@ const router = express.Router();
 const { db } = require('../db');
 const { requireAuth, verifyToken } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload } = require('../upload');
+const { upload, saveUploadedFile, removeStoredFile } = require('../upload');
 const { getISTTimestamp } = require('../instagramSync');
 
 // Soft auth helper: extracts authenticated user or falls back gracefully to STIC Website Handler
@@ -29,9 +29,9 @@ function softAuth(req, res, next) {
 }
 
 // Helper to get club setting
-function getSetting(key, defaultValue = '') {
+async function getSetting(key, defaultValue = '') {
   try {
-    const row = db.prepare('SELECT value FROM club_settings WHERE key = ?').get(key);
+    const row = await db.prepare('SELECT value FROM club_settings WHERE key = ?').get(key);
     return row ? row.value : defaultValue;
   } catch (err) {
     return defaultValue;
@@ -39,9 +39,9 @@ function getSetting(key, defaultValue = '') {
 }
 
 // Helper to set club setting
-function setSetting(key, value) {
+async function setSetting(key, value) {
   try {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO club_settings (key, value, updated_at)
       VALUES (?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
@@ -54,13 +54,13 @@ function setSetting(key, value) {
 // ==========================================
 // 1. WIPE SOCIAL MEDIA ARCHIVE (CLEAN SLATE)
 // ==========================================
-router.post('/wipe', softAuth, (req, res) => {
+router.post('/wipe', softAuth, async (req, res) => {
   try {
-    const postCount = db.prepare('SELECT COUNT(*) as c FROM social_media_posts').get().c;
-    db.prepare('DELETE FROM social_media_posts').run();
+    const postCount = (await db.prepare('SELECT COUNT(*) as c FROM social_media_posts').get()).c;
+    await db.prepare('DELETE FROM social_media_posts').run();
 
     // Reset settings
-    db.prepare(`
+    await db.prepare(`
       DELETE FROM club_settings 
       WHERE key LIKE 'instagram%' 
          OR key LIKE 'whatsapp%' 
@@ -88,39 +88,39 @@ router.post('/wipe', softAuth, (req, res) => {
 // ==========================================
 
 // GET /api/social/instagram/info
-router.get('/instagram/info', (req, res) => {
+router.get('/instagram/info', async (req, res) => {
   try {
-    const connected = getSetting('instagram_connected', '0') === '1';
-    const url = getSetting('instagram_url', '');
-    const username = getSetting('instagram_username', '');
-    const accountName = getSetting('instagram_account_name', 'STIC Official');
-    const followers = getSetting('instagram_followers', '');
-    const following = getSetting('instagram_following', '');
-    const avatarUrl = getSetting('instagram_avatar', '');
-    const lastSynced = getSetting('instagram_last_synced', '');
+    const connected = (await getSetting('instagram_connected', '0')) === '1';
+    const url = await getSetting('instagram_url', '');
+    const username = await getSetting('instagram_username', '');
+    const accountName = await getSetting('instagram_account_name', 'STIC Official');
+    const followers = await getSetting('instagram_followers', '');
+    const following = await getSetting('instagram_following', '');
+    const avatarUrl = await getSetting('instagram_avatar', '');
+    const lastSynced = await getSetting('instagram_last_synced', '');
 
-    const latestPost = db.prepare(`
+    const latestPost = await db.prepare(`
       SELECT * FROM social_media_posts 
       WHERE LOWER(platform) = 'instagram'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
       LIMIT 1
     `).get();
 
-    const latestReel = db.prepare(`
+    const latestReel = await db.prepare(`
       SELECT * FROM social_media_posts 
       WHERE LOWER(platform) = 'instagram' AND LOWER(post_type) = 'reel'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
       LIMIT 1
     `).get();
 
-    const latestStory = db.prepare(`
+    const latestStory = await db.prepare(`
       SELECT * FROM social_media_posts 
       WHERE LOWER(platform) = 'instagram' AND LOWER(post_type) = 'story'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
       LIMIT 1
     `).get();
 
-    const allPosts = db.prepare(`
+    const allPosts = await db.prepare(`
       SELECT * FROM social_media_posts 
       WHERE LOWER(platform) = 'instagram'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
@@ -213,20 +213,20 @@ router.post('/instagram/connect', softAuth, async (req, res) => {
       extractedFollowers = '1.2K Followers';
     }
 
-    setSetting('instagram_connected', '1');
-    setSetting('instagram_url', cleanUrl);
-    setSetting('instagram_username', parsedUsername);
-    setSetting('instagram_account_name', (account_name && account_name.trim()) ? account_name.trim() : `@${parsedUsername}`);
-    setSetting('instagram_followers', extractedFollowers);
-    setSetting('instagram_last_synced', new Date().toISOString());
-    if (avatar_url) setSetting('instagram_avatar', avatar_url.trim());
+    await setSetting('instagram_connected', '1');
+    await setSetting('instagram_url', cleanUrl);
+    await setSetting('instagram_username', parsedUsername);
+    await setSetting('instagram_account_name', (account_name && account_name.trim()) ? account_name.trim() : `@${parsedUsername}`);
+    await setSetting('instagram_followers', extractedFollowers);
+    await setSetting('instagram_last_synced', new Date().toISOString());
+    if (avatar_url) await setSetting('instagram_avatar', avatar_url.trim());
 
     // Update official links directory for Instagram
-    const existing = db.prepare("SELECT id FROM official_links WHERE LOWER(platform_name) LIKE '%instagram%'").get();
+    const existing = await db.prepare("SELECT id FROM official_links WHERE LOWER(platform_name) LIKE '%instagram%'").get();
     if (existing) {
-      db.prepare("UPDATE official_links SET url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(cleanUrl, existing.id);
+      await db.prepare("UPDATE official_links SET url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(cleanUrl, existing.id);
     } else {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO official_links (platform_name, url, description, icon, display_order, is_active, created_by)
         VALUES ('Instagram', ?, 'Official STIC Club Instagram Feed', 'Instagram', 1, 1, ?)
       `).run(cleanUrl, req.user?.username || 'Admin');
@@ -256,9 +256,9 @@ router.post('/instagram/connect', softAuth, async (req, res) => {
 });
 
 // POST /api/social/instagram/disconnect (Disconnect Instagram)
-router.post('/instagram/disconnect', softAuth, (req, res) => {
+router.post('/instagram/disconnect', softAuth, async (req, res) => {
   try {
-    db.prepare("DELETE FROM club_settings WHERE key LIKE 'instagram%'").run();
+    await db.prepare("DELETE FROM club_settings WHERE key LIKE 'instagram%'").run();
     logActivity(req, {
       department: 'Social Media & Links',
       action: 'Deleted',
@@ -272,14 +272,14 @@ router.post('/instagram/disconnect', softAuth, (req, res) => {
 });
 
 // POST /api/social/instagram/refresh (Refresh Instagram live data)
-router.post('/instagram/refresh', softAuth, (req, res) => {
+router.post('/instagram/refresh', softAuth, async (req, res) => {
   try {
-    const isConn = getSetting('instagram_connected', '0') === '1';
+    const isConn = (await getSetting('instagram_connected', '0')) === '1';
     if (!isConn) {
       return res.status(400).json({ success: false, message: 'Instagram is not currently connected.' });
     }
     const nowIso = new Date().toISOString();
-    setSetting('instagram_last_synced', nowIso);
+    await setSetting('instagram_last_synced', nowIso);
     return res.json({ success: true, message: 'Instagram data refreshed successfully.', last_synced: nowIso });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to refresh Instagram.' });
@@ -287,7 +287,7 @@ router.post('/instagram/refresh', softAuth, (req, res) => {
 });
 
 // POST /api/social/instagram/post (Post a Reel, Story, or Post)
-router.post('/instagram/post', softAuth, upload.single('media'), (req, res) => {
+router.post('/instagram/post', softAuth, upload.single('media'), async (req, res) => {
   try {
     const { post_type = 'Post', post_url, caption, media_url } = req.body;
     const finalPostType = ['Post', 'Reel', 'Story'].includes(post_type) ? post_type : 'Post';
@@ -297,18 +297,18 @@ router.post('/instagram/post', softAuth, upload.single('media'), (req, res) => {
 
     if (req.file) {
       const folder = req.file.mimetype.startsWith('video') ? 'videos' : 'photos';
-      media = `/uploads/${folder}/${req.file.filename}`;
+      media = await saveUploadedFile(req.file, folder);
       mediaType = req.file.mimetype.startsWith('video') ? 'VIDEO' : 'IMAGE';
     } else if (media && (media.includes('.mp4') || media.includes('.webm') || media.includes('.mov'))) {
       mediaType = 'VIDEO';
     }
 
-    const igUrl = getSetting('instagram_url', 'https://www.instagram.com/stic_club_official');
+    const igUrl = await getSetting('instagram_url', 'https://www.instagram.com/stic_club_official');
     const finalPostUrl = (post_url && post_url.trim()) ? post_url.trim() : igUrl;
 
     const { fullStr: istFull, dateStr, isoStr } = getISTTimestamp(new Date());
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO social_media_posts (
         platform, post_type, post_url, caption, poster_url, thumbnail_url,
         media_type, publication_date, posted_by, is_demo, permalink, published_at, published_at_ist, sync_status
@@ -330,7 +330,7 @@ router.post('/instagram/post', softAuth, upload.single('media'), (req, res) => {
       istFull
     );
 
-    const createdPost = db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(result.lastInsertRowid);
+    const createdPost = await db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(result.lastInsertRowid);
 
     logActivity(req, {
       department: 'Social Media & Links',
@@ -355,15 +355,15 @@ router.post('/instagram/post', softAuth, upload.single('media'), (req, res) => {
 // ==========================================
 
 // GET /api/social/whatsapp/info
-router.get('/whatsapp/info', (req, res) => {
+router.get('/whatsapp/info', async (req, res) => {
   try {
-    const channelUrl = getSetting('whatsapp_channel_url', '');
-    const channelName = getSetting('whatsapp_channel_name', '');
-    const totalMembers = getSetting('whatsapp_total_members', '');
-    const lastSynced = getSetting('whatsapp_last_synced', '');
+    const channelUrl = await getSetting('whatsapp_channel_url', '');
+    const channelName = await getSetting('whatsapp_channel_name', '');
+    const totalMembers = await getSetting('whatsapp_total_members', '');
+    const lastSynced = await getSetting('whatsapp_last_synced', '');
     const isConnected = Boolean(channelUrl && channelUrl.trim());
 
-    const recentMessages = db.prepare(`
+    const recentMessages = await db.prepare(`
       SELECT * FROM social_media_posts
       WHERE LOWER(platform) = 'whatsapp'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
@@ -392,7 +392,7 @@ router.get('/whatsapp/info', (req, res) => {
 });
 
 // POST /api/social/whatsapp/connect (Paste real WhatsApp group/channel link & members count)
-router.post('/whatsapp/connect', softAuth, (req, res) => {
+router.post('/whatsapp/connect', softAuth, async (req, res) => {
   try {
     const { url, channel_name, total_members } = req.body;
     if (!url || !url.trim()) {
@@ -412,23 +412,23 @@ router.post('/whatsapp/connect', softAuth, (req, res) => {
     const finalName = (channel_name && channel_name.trim()) ? channel_name.trim() : 'CSE – STIC Official Community';
     const finalMembers = (total_members && total_members.trim()) ? total_members.trim() : '';
 
-    setSetting('whatsapp_connected', '1');
-    setSetting('whatsapp_channel_url', cleanUrl);
-    setSetting('whatsapp_channel_name', finalName);
-    setSetting('whatsapp_total_members', finalMembers);
-    setSetting('whatsapp_last_synced', new Date().toISOString());
+    await setSetting('whatsapp_connected', '1');
+    await setSetting('whatsapp_channel_url', cleanUrl);
+    await setSetting('whatsapp_channel_name', finalName);
+    await setSetting('whatsapp_total_members', finalMembers);
+    await setSetting('whatsapp_last_synced', new Date().toISOString());
 
     // Update official links table
-    const existing = db.prepare("SELECT id FROM official_links WHERE LOWER(platform_name) LIKE '%whatsapp%'").get();
+    const existing = await db.prepare("SELECT id FROM official_links WHERE LOWER(platform_name) LIKE '%whatsapp%'").get();
     if (existing) {
-      db.prepare("UPDATE official_links SET url = ?, platform_name = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+      await db.prepare("UPDATE official_links SET url = ?, platform_name = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
         cleanUrl,
         finalName,
         `Official STIC WhatsApp Community${finalMembers ? ` (${finalMembers})` : ''}`,
         existing.id
       );
     } else {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO official_links (platform_name, url, description, icon, display_order, is_active, created_by)
         VALUES (?, ?, ?, 'WhatsApp', 2, 1, ?)
       `).run(
@@ -463,9 +463,9 @@ router.post('/whatsapp/connect', softAuth, (req, res) => {
 });
 
 // POST /api/social/whatsapp/disconnect (Disconnect WhatsApp)
-router.post('/whatsapp/disconnect', softAuth, (req, res) => {
+router.post('/whatsapp/disconnect', softAuth, async (req, res) => {
   try {
-    db.prepare("DELETE FROM club_settings WHERE key LIKE 'whatsapp%'").run();
+    await db.prepare("DELETE FROM club_settings WHERE key LIKE 'whatsapp%'").run();
     logActivity(req, {
       department: 'Social Media & Links',
       action: 'Deleted',
@@ -479,14 +479,14 @@ router.post('/whatsapp/disconnect', softAuth, (req, res) => {
 });
 
 // POST /api/social/whatsapp/refresh (Refresh WhatsApp data)
-router.post('/whatsapp/refresh', softAuth, (req, res) => {
+router.post('/whatsapp/refresh', softAuth, async (req, res) => {
   try {
-    const isConn = getSetting('whatsapp_connected', '0') === '1';
+    const isConn = (await getSetting('whatsapp_connected', '0')) === '1';
     if (!isConn) {
       return res.status(400).json({ success: false, message: 'WhatsApp Community is not currently connected.' });
     }
     const nowIso = new Date().toISOString();
-    setSetting('whatsapp_last_synced', nowIso);
+    await setSetting('whatsapp_last_synced', nowIso);
     return res.json({ success: true, message: 'WhatsApp data refreshed successfully.', last_synced: nowIso });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to refresh WhatsApp.' });
@@ -494,7 +494,7 @@ router.post('/whatsapp/refresh', softAuth, (req, res) => {
 });
 
 // POST /api/social/whatsapp/broadcast (Broadcast text message, picture, or video)
-router.post('/whatsapp/broadcast', softAuth, upload.single('media'), (req, res) => {
+router.post('/whatsapp/broadcast', softAuth, upload.single('media'), async (req, res) => {
   try {
     const { message, channel_url, media_url } = req.body;
     if (!message || !message.trim()) {
@@ -506,7 +506,7 @@ router.post('/whatsapp/broadcast', softAuth, upload.single('media'), (req, res) 
 
     if (req.file) {
       const folder = req.file.mimetype.startsWith('video') ? 'videos' : 'photos';
-      media = `/uploads/${folder}/${req.file.filename}`;
+      media = await saveUploadedFile(req.file, folder);
       mediaType = req.file.mimetype.startsWith('video') ? 'VIDEO' : 'IMAGE';
     } else if (media) {
       if (media.includes('.mp4') || media.includes('.webm') || media.includes('.mov')) {
@@ -516,12 +516,12 @@ router.post('/whatsapp/broadcast', softAuth, upload.single('media'), (req, res) 
       }
     }
 
-    const defaultUrl = getSetting('whatsapp_channel_url', 'https://chat.whatsapp.com/invite/stic_official_community');
+    const defaultUrl = await getSetting('whatsapp_channel_url', 'https://chat.whatsapp.com/invite/stic_official_community');
     const postUrl = (channel_url && channel_url.trim()) ? channel_url.trim() : defaultUrl;
 
     const { fullStr: istFull, dateStr, isoStr } = getISTTimestamp(new Date());
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO social_media_posts (
         platform, post_type, post_url, caption, poster_url, thumbnail_url,
         media_type, publication_date, posted_by, is_demo, permalink, published_at, published_at_ist, sync_status
@@ -542,7 +542,7 @@ router.post('/whatsapp/broadcast', softAuth, upload.single('media'), (req, res) 
       istFull
     );
 
-    const createdPost = db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(result.lastInsertRowid);
+    const createdPost = await db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(result.lastInsertRowid);
 
     logActivity(req, {
       department: 'Social Media & Links',
@@ -567,9 +567,9 @@ router.post('/whatsapp/broadcast', softAuth, upload.single('media'), (req, res) 
 // ==========================================
 
 // Helper to get connected extra apps array
-function getConnectedApps() {
+async function getConnectedApps() {
   try {
-    const raw = getSetting('connected_apps', '[]');
+    const raw = await getSetting('connected_apps', '[]');
     const apps = JSON.parse(raw);
     return Array.isArray(apps) ? apps : [];
   } catch (e) {
@@ -578,11 +578,11 @@ function getConnectedApps() {
 }
 
 // GET /api/social/apps (List connected apps with their follower stats and latest post)
-router.get('/apps', (req, res) => {
+router.get('/apps', async (req, res) => {
   try {
-    const apps = getConnectedApps();
-    const enriched = apps.map(app => {
-      const latest = db.prepare(`
+    const apps = await getConnectedApps();
+    const enriched = await Promise.all(apps.map(async (app) => {
+      const latest = await db.prepare(`
         SELECT * FROM social_media_posts
         WHERE LOWER(platform) = LOWER(?)
         ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
@@ -593,7 +593,7 @@ router.get('/apps', (req, res) => {
         ...app,
         latest_post: latest || null
       };
-    });
+    }));
 
     return res.json({ success: true, count: enriched.length, data: enriched });
   } catch (err) {
@@ -721,7 +721,7 @@ router.post('/apps/connect', softAuth, async (req, res) => {
       }
     }
 
-    const apps = getConnectedApps();
+    const apps = await getConnectedApps();
     const existingIdx = apps.findIndex(a => a.platform.toLowerCase() === platName.toLowerCase());
 
     const appRecord = {
@@ -747,18 +747,18 @@ router.post('/apps/connect', softAuth, async (req, res) => {
       apps.push(appRecord);
     }
 
-    setSetting('connected_apps', JSON.stringify(apps));
+    await setSetting('connected_apps', JSON.stringify(apps));
 
     // Update official links directory too
-    const existingLink = db.prepare("SELECT id FROM official_links WHERE LOWER(platform_name) = LOWER(?)").get(platName);
+    const existingLink = await db.prepare("SELECT id FROM official_links WHERE LOWER(platform_name) = LOWER(?)").get(platName);
     if (existingLink) {
-      db.prepare("UPDATE official_links SET url = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+      await db.prepare("UPDATE official_links SET url = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
         cleanUrl,
         `Official STIC ${platName} Page (${finalValue})`,
         existingLink.id
       );
     } else {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO official_links (platform_name, url, description, icon, display_order, is_active, created_by)
         VALUES (?, ?, ?, ?, 3, 1, ?)
       `).run(
@@ -788,13 +788,13 @@ router.post('/apps/connect', softAuth, async (req, res) => {
 });
 
 // DELETE /api/social/apps/:platform (Disconnect an extra app)
-router.delete('/apps/:platform', softAuth, (req, res) => {
+router.delete('/apps/:platform', softAuth, async (req, res) => {
   try {
     const targetPlatform = req.params.platform;
-    const apps = getConnectedApps();
+    const apps = await getConnectedApps();
     const filtered = apps.filter(a => a.platform.toLowerCase() !== targetPlatform.toLowerCase());
 
-    setSetting('connected_apps', JSON.stringify(filtered));
+    await setSetting('connected_apps', JSON.stringify(filtered));
 
     logActivity(req, {
       department: 'Social Media & Links',
@@ -815,7 +815,7 @@ router.delete('/apps/:platform', softAuth, (req, res) => {
 router.post('/apps/refresh/:platform', softAuth, async (req, res) => {
   try {
     const targetPlatform = req.params.platform;
-    const apps = getConnectedApps();
+    const apps = await getConnectedApps();
     const idx = apps.findIndex(a => a.platform.toLowerCase() === targetPlatform.toLowerCase());
     if (idx === -1) {
       return res.status(404).json({ success: false, message: `App "${targetPlatform}" is not connected.` });
@@ -823,7 +823,7 @@ router.post('/apps/refresh/:platform', softAuth, async (req, res) => {
     const app = apps[idx];
     app.last_synced = new Date().toISOString();
     apps[idx] = app;
-    setSetting('connected_apps', JSON.stringify(apps));
+    await setSetting('connected_apps', JSON.stringify(apps));
     return res.json({ success: true, message: `${app.platform} data refreshed successfully.`, data: app });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to refresh app.' });
@@ -831,7 +831,7 @@ router.post('/apps/refresh/:platform', softAuth, async (req, res) => {
 });
 
 // POST /api/social/apps/post (Post update to LinkedIn, GitHub, or any other app)
-router.post('/apps/post', softAuth, upload.single('media'), (req, res) => {
+router.post('/apps/post', softAuth, upload.single('media'), async (req, res) => {
   try {
     const { platform, post_type = 'Update', post_url, caption, media_url } = req.body;
     if (!platform || !platform.trim()) {
@@ -846,19 +846,19 @@ router.post('/apps/post', softAuth, upload.single('media'), (req, res) => {
 
     if (req.file) {
       const folder = req.file.mimetype.startsWith('video') ? 'videos' : 'photos';
-      media = `/uploads/${folder}/${req.file.filename}`;
+      media = await saveUploadedFile(req.file, folder);
       mediaType = req.file.mimetype.startsWith('video') ? 'VIDEO' : 'IMAGE';
     } else if (media) {
       mediaType = 'IMAGE';
     }
 
-    const apps = getConnectedApps();
+    const apps = await getConnectedApps();
     const appConfig = apps.find(a => a.platform.toLowerCase() === platform.toLowerCase());
     const finalUrl = (post_url && post_url.trim()) ? post_url.trim() : (appConfig ? appConfig.url : 'https://stic-club.org');
 
     const { fullStr: istFull, dateStr, isoStr } = getISTTimestamp(new Date());
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO social_media_posts (
         platform, post_type, post_url, caption, poster_url, thumbnail_url,
         media_type, publication_date, posted_by, is_demo, permalink, published_at, published_at_ist, sync_status
@@ -881,7 +881,7 @@ router.post('/apps/post', softAuth, upload.single('media'), (req, res) => {
       istFull
     );
 
-    const createdPost = db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(result.lastInsertRowid);
+    const createdPost = await db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(result.lastInsertRowid);
 
     logActivity(req, {
       department: 'Social Media & Links',
@@ -906,7 +906,7 @@ router.post('/apps/post', softAuth, upload.single('media'), (req, res) => {
 // ==========================================
 
 // GET /api/social/links
-router.get('/links', (req, res) => {
+router.get('/links', async (req, res) => {
   try {
     const { active_only } = req.query;
     let query = 'SELECT * FROM official_links';
@@ -914,7 +914,7 @@ router.get('/links', (req, res) => {
       query += ' WHERE is_active = 1';
     }
     query += ' ORDER BY display_order ASC, id ASC';
-    const links = db.prepare(query).all();
+    const links = await db.prepare(query).all();
     return res.json({ success: true, count: links.length, data: links });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to retrieve links.' });
@@ -922,7 +922,7 @@ router.get('/links', (req, res) => {
 });
 
 // POST /api/social/links
-router.post('/links', softAuth, (req, res) => {
+router.post('/links', softAuth, async (req, res) => {
   try {
     let { platform_name, url, description = '', icon = 'Globe', display_order, is_active = 1 } = req.body;
     if (!platform_name || !url) {
@@ -936,7 +936,7 @@ router.post('/links', softAuth, (req, res) => {
 
     let order = Number(display_order);
     if (isNaN(order)) {
-      const maxOrder = db.prepare('SELECT COALESCE(MAX(display_order), 0) as max_ord FROM official_links').get().max_ord;
+      const maxOrder = (await db.prepare('SELECT COALESCE(MAX(display_order), 0) as max_ord FROM official_links').get()).max_ord;
       order = maxOrder + 1;
     }
 
@@ -945,7 +945,7 @@ router.post('/links', softAuth, (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
-    const result = insert.run(
+    const result = await insert.run(
       platform_name.trim(),
       cleanUrl,
       description.trim(),
@@ -955,7 +955,7 @@ router.post('/links', softAuth, (req, res) => {
       req.user.username || 'admin'
     );
 
-    const created = db.prepare('SELECT * FROM official_links WHERE id = ?').get(result.lastInsertRowid);
+    const created = await db.prepare('SELECT * FROM official_links WHERE id = ?').get(result.lastInsertRowid);
     logActivity(req, {
       department: 'Social Media & Links',
       action: 'Created',
@@ -974,7 +974,7 @@ router.post('/links', softAuth, (req, res) => {
 // ==========================================
 
 // GET /api/social
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const { platform, post_type } = req.query;
     let query = 'SELECT * FROM social_media_posts WHERE 1=1';
@@ -990,7 +990,7 @@ router.get('/', (req, res) => {
     }
 
     query += ` ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC`;
-    const posts = db.prepare(query).all(...params);
+    const posts = await db.prepare(query).all(...params);
 
     return res.json({ success: true, count: posts.length, data: posts });
   } catch (err) {
@@ -999,11 +999,14 @@ router.get('/', (req, res) => {
 });
 
 // DELETE /api/social/:id
-router.delete('/:id', softAuth, (req, res) => {
+router.delete('/:id', softAuth, async (req, res) => {
   try {
     const postId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(postId);
-    db.prepare('DELETE FROM social_media_posts WHERE id = ?').run(postId);
+    const existing = await db.prepare('SELECT * FROM social_media_posts WHERE id = ?').get(postId);
+    await db.prepare('DELETE FROM social_media_posts WHERE id = ?').run(postId);
+    if (existing && existing.poster_url) {
+      await removeStoredFile(existing.poster_url);
+    }
 
     if (existing) {
       logActivity(req, {

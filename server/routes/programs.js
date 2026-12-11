@@ -3,13 +3,13 @@ const router = express.Router();
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload } = require('../upload');
+const { upload, saveUploadedFile } = require('../upload');
 
 // Generate next unique program code like STIC-2026-003
-function generateProgramCode() {
+async function generateProgramCode() {
   const currentYear = new Date().getFullYear();
   const prefix = `STIC-${currentYear}-`;
-  const lastRow = db.prepare(`
+  const lastRow = await db.prepare(`
     SELECT program_code FROM programs 
     WHERE program_code LIKE ? 
     ORDER BY id DESC LIMIT 1
@@ -27,7 +27,7 @@ function generateProgramCode() {
 }
 
 // GET /api/programs (list with filters & calculations)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { search, status, program_type, year, month, date_from, date_to } = req.query;
 
@@ -83,7 +83,7 @@ router.get('/', requireAuth, (req, res) => {
 
     query += ` ORDER BY p.program_date DESC, p.id DESC`;
 
-    const rawPrograms = db.prepare(query).all(...params);
+    const rawPrograms = await db.prepare(query).all(...params);
 
     // Attach coordinators list to each program
     const getCoordinators = db.prepare(`
@@ -104,16 +104,16 @@ router.get('/', requireAuth, (req, res) => {
       WHERE pc.program_id = ?
     `);
 
-    const programs = rawPrograms.map(p => {
-      const coordinators = getCoordinators.all(p.id);
+    const programs = await Promise.all(rawPrograms.map(async (p) => {
+      const coordinators = await getCoordinators.all(p.id);
       return {
         ...p,
         total_balance: p.total_income - p.total_expense,
         coordinators
       };
-    });
+    }));
 
-    const totalConducted = db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Completed'").get().count;
+    const totalConducted = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Completed'").get()).count;
 
     return res.json({
       success: true,
@@ -128,17 +128,17 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // GET /api/programs/:id (individual program detailed page)
-router.get('/:id', requireAuth, (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   try {
     const programId = Number(req.params.id);
-    const program = db.prepare('SELECT * FROM programs WHERE id = ?').get(programId);
+    const program = await db.prepare('SELECT * FROM programs WHERE id = ?').get(programId);
 
     if (!program) {
       return res.status(404).json({ success: false, message: 'Program not found.' });
     }
 
     // 1. Coordinators
-    const coordinators = db.prepare(`
+    const coordinators = await db.prepare(`
       SELECT 
         m.id,
         m.full_name,
@@ -158,16 +158,16 @@ router.get('/:id', requireAuth, (req, res) => {
     `).all(programId);
 
     // 2. Photos
-    const photos = db.prepare('SELECT * FROM photos WHERE program_id = ? ORDER BY id DESC').all(programId);
+    const photos = await db.prepare('SELECT * FROM photos WHERE program_id = ? ORDER BY id DESC').all(programId);
 
     // 3. Videos
-    const videos = db.prepare('SELECT * FROM videos WHERE program_id = ? ORDER BY id DESC').all(programId);
+    const videos = await db.prepare('SELECT * FROM videos WHERE program_id = ? ORDER BY id DESC').all(programId);
 
     // 4. Documents
-    const documents = db.prepare('SELECT * FROM documents WHERE program_id = ? ORDER BY id DESC').all(programId);
+    const documents = await db.prepare('SELECT * FROM documents WHERE program_id = ? ORDER BY id DESC').all(programId);
 
     // 5. Finance Transactions (Income & Expense)
-    const transactions = db.prepare('SELECT * FROM transactions WHERE program_id = ? ORDER BY date DESC, id DESC').all(programId);
+    const transactions = await db.prepare('SELECT * FROM transactions WHERE program_id = ? ORDER BY date DESC, id DESC').all(programId);
     
     let totalIncome = 0;
     let totalExpense = 0;
@@ -187,11 +187,11 @@ router.get('/:id', requireAuth, (req, res) => {
     const balance = totalIncome - totalExpense;
 
     // 6. Sponsors
-    const sponsors = db.prepare('SELECT * FROM sponsors WHERE program_id = ? ORDER BY sponsorship_date DESC').all(programId);
+    const sponsors = await db.prepare('SELECT * FROM sponsors WHERE program_id = ? ORDER BY sponsorship_date DESC').all(programId);
     const totalSponsorship = sponsors.reduce((acc, s) => acc + (s.amount || 0), 0);
 
     // 7. Social Media Posts
-    const socialPosts = db.prepare('SELECT * FROM social_media_posts WHERE program_id = ? ORDER BY publication_date DESC, id DESC').all(programId);
+    const socialPosts = await db.prepare('SELECT * FROM social_media_posts WHERE program_id = ? ORDER BY publication_date DESC, id DESC').all(programId);
 
     return res.json({
       success: true,
@@ -223,7 +223,7 @@ router.get('/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/programs (create program)
-router.post('/', requireAuth, upload.single('poster'), (req, res) => {
+router.post('/', requireAuth, upload.single('poster'), async (req, res) => {
   try {
     const {
       name,
@@ -245,17 +245,17 @@ router.post('/', requireAuth, upload.single('poster'), (req, res) => {
       return res.status(400).json({ success: false, message: 'Program name and date are required.' });
     }
 
-    const code = (program_code && program_code.trim()) ? program_code.trim() : generateProgramCode();
+    const code = (program_code && program_code.trim()) ? program_code.trim() : await generateProgramCode();
 
     // Check duplicate code
-    const existing = db.prepare('SELECT id FROM programs WHERE program_code = ?').get(code);
+    const existing = await db.prepare('SELECT id FROM programs WHERE program_code = ?').get(code);
     if (existing) {
       return res.status(400).json({ success: false, message: `Program Code "${code}" is already in use.` });
     }
 
     let poster = poster_url || null;
     if (req.file) {
-      poster = `/uploads/posters/${req.file.filename}`;
+      poster = await saveUploadedFile(req.file, 'posters');
     }
 
     const insertProg = db.prepare(`
@@ -266,7 +266,7 @@ router.post('/', requireAuth, upload.single('poster'), (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
     `);
 
-    const result = insertProg.run(
+    const result = await insertProg.run(
       code,
       name.trim(),
       program_date,
@@ -299,12 +299,12 @@ router.post('/', requireAuth, upload.single('poster'), (req, res) => {
         INSERT OR IGNORE INTO program_coordinators (program_id, member_id, role_title)
         VALUES (?, ?, ?)
       `);
-      ids.slice(0, 5).forEach(mId => {
-        if (mId) insertCoord.run(programId, Number(mId), coordinator_role || 'Coordinator');
-      });
+      for (const mId of ids.slice(0, 5)) {
+        if (mId) await insertCoord.run(programId, Number(mId), coordinator_role || 'Coordinator');
+      }
     }
 
-    const created = db.prepare('SELECT * FROM programs WHERE id = ?').get(programId);
+    const created = await db.prepare('SELECT * FROM programs WHERE id = ?').get(programId);
     logActivity(req, {
       department: 'Programs & Events',
       action: 'Created',
@@ -331,12 +331,12 @@ router.post('/', requireAuth, upload.single('poster'), (req, res) => {
 });
 
 // PUT /api/programs/:id (update program)
-router.put('/:id', requireAuth, upload.single('poster'), (req, res) => {
+router.put('/:id', requireAuth, upload.single('poster'), async (req, res) => {
   try {
     const programId = Number(req.params.id);
-    let existing = db.prepare('SELECT * FROM programs WHERE id = ?').get(programId);
+    let existing = await db.prepare('SELECT * FROM programs WHERE id = ?').get(programId);
     if (!existing && req.body && req.body.program_code) {
-      existing = db.prepare('SELECT * FROM programs WHERE program_code = ?').get(req.body.program_code.trim());
+      existing = await db.prepare('SELECT * FROM programs WHERE program_code = ?').get(req.body.program_code.trim());
     }
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Program not found.' });
@@ -359,7 +359,7 @@ router.put('/:id', requireAuth, upload.single('poster'), (req, res) => {
     } = req.body;
 
     if (program_code && program_code.trim() !== existing.program_code) {
-      const duplicate = db.prepare('SELECT id FROM programs WHERE program_code = ? AND id != ?').get(program_code.trim(), effectiveId);
+      const duplicate = await db.prepare('SELECT id FROM programs WHERE program_code = ? AND id != ?').get(program_code.trim(), effectiveId);
       if (duplicate) {
         return res.status(400).json({ success: false, message: `Program Code "${program_code}" is already in use.` });
       }
@@ -367,14 +367,14 @@ router.put('/:id', requireAuth, upload.single('poster'), (req, res) => {
 
     let poster = existing.poster_url;
     if (req.file) {
-      poster = `/uploads/posters/${req.file.filename}`;
+      poster = await saveUploadedFile(req.file, 'posters');
     } else if (req.body.poster_removed === 'true' || req.body.poster_removed === true) {
       poster = null;
     } else if (poster_url !== undefined && poster_url !== '') {
       poster = poster_url;
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE programs SET
         name = COALESCE(?, name),
         program_code = COALESCE(?, program_code),
@@ -417,17 +417,17 @@ router.put('/:id', requireAuth, upload.single('poster'), (req, res) => {
         }
       }
 
-      db.prepare('DELETE FROM program_coordinators WHERE program_id = ?').run(effectiveId);
+      await db.prepare('DELETE FROM program_coordinators WHERE program_id = ?').run(effectiveId);
       const insertCoord = db.prepare(`
         INSERT OR IGNORE INTO program_coordinators (program_id, member_id, role_title)
         VALUES (?, ?, ?)
       `);
-      ids.slice(0, 5).forEach(mId => {
-        if (mId) insertCoord.run(effectiveId, Number(mId), 'Coordinator');
-      });
+      for (const mId of ids.slice(0, 5)) {
+        if (mId) await insertCoord.run(effectiveId, Number(mId), 'Coordinator');
+      }
     }
 
-    const updated = db.prepare('SELECT * FROM programs WHERE id = ?').get(effectiveId);
+    const updated = await db.prepare('SELECT * FROM programs WHERE id = ?').get(effectiveId);
 
     logActivity(req, {
       department: 'Programs & Events',
@@ -465,12 +465,12 @@ router.put('/:id', requireAuth, upload.single('poster'), (req, res) => {
 });
 
 // DELETE /api/programs/:id (cascade deletion handled by SQLite ON DELETE CASCADE)
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const programId = Number(req.params.id);
-    let existing = db.prepare('SELECT id, name, program_code FROM programs WHERE id = ?').get(programId);
+    let existing = await db.prepare('SELECT id, name, program_code FROM programs WHERE id = ?').get(programId);
     if (!existing && req.query && req.query.program_code) {
-      existing = db.prepare('SELECT id, name, program_code FROM programs WHERE program_code = ?').get(req.query.program_code.trim());
+      existing = await db.prepare('SELECT id, name, program_code FROM programs WHERE program_code = ?').get(req.query.program_code.trim());
     }
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Program not found.' });
@@ -478,7 +478,7 @@ router.delete('/:id', requireAuth, (req, res) => {
     const effectiveId = existing.id;
 
     // Delete program (cascades to program_coordinators, photos, videos, documents, social_media_posts, and sets null on transactions/sponsors)
-    db.prepare('DELETE FROM programs WHERE id = ?').run(effectiveId);
+    await db.prepare('DELETE FROM programs WHERE id = ?').run(effectiveId);
 
     logActivity(req, {
       department: 'Programs & Events',
@@ -501,7 +501,7 @@ router.delete('/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/programs/:id/coordinators (add coordinator)
-router.post('/:id/coordinators', requireAuth, (req, res) => {
+router.post('/:id/coordinators', requireAuth, async (req, res) => {
   try {
     const programId = Number(req.params.id);
     const { member_id, role_title } = req.body;
@@ -510,8 +510,8 @@ router.post('/:id/coordinators', requireAuth, (req, res) => {
       return res.status(400).json({ success: false, message: 'Member ID is required.' });
     }
 
-    const currentCount = db.prepare('SELECT COUNT(*) as count FROM program_coordinators WHERE program_id = ?').get(programId)?.count || 0;
-    const isAlreadyCoord = db.prepare('SELECT id FROM program_coordinators WHERE program_id = ? AND member_id = ?').get(programId, Number(member_id));
+    const currentCount = (await db.prepare('SELECT COUNT(*) as count FROM program_coordinators WHERE program_id = ?').get(programId))?.count || 0;
+    const isAlreadyCoord = await db.prepare('SELECT id FROM program_coordinators WHERE program_id = ? AND member_id = ?').get(programId, Number(member_id));
     if (!isAlreadyCoord && currentCount >= 5) {
       return res.status(400).json({
         success: false,
@@ -519,12 +519,12 @@ router.post('/:id/coordinators', requireAuth, (req, res) => {
       });
     }
 
-    const member = db.prepare('SELECT full_name FROM club_members WHERE id = ?').get(Number(member_id));
+    const member = await db.prepare('SELECT full_name FROM club_members WHERE id = ?').get(Number(member_id));
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found.' });
     }
 
-    db.prepare(`
+    await db.prepare(`
       INSERT OR REPLACE INTO program_coordinators (program_id, member_id, role_title)
       VALUES (?, ?, ?)
     `).run(programId, Number(member_id), role_title || 'Event Coordinator');
@@ -544,12 +544,12 @@ router.post('/:id/coordinators', requireAuth, (req, res) => {
 });
 
 // DELETE /api/programs/:id/coordinators/:memberId (remove coordinator)
-router.delete('/:id/coordinators/:memberId', requireAuth, (req, res) => {
+router.delete('/:id/coordinators/:memberId', requireAuth, async (req, res) => {
   try {
     const programId = Number(req.params.id);
     const memberId = Number(req.params.memberId);
 
-    db.prepare('DELETE FROM program_coordinators WHERE program_id = ? AND member_id = ?').run(programId, memberId);
+    await db.prepare('DELETE FROM program_coordinators WHERE program_id = ? AND member_id = ?').run(programId, memberId);
     logActivity(req, {
       department: 'Programs & Events',
       action: 'Updated',

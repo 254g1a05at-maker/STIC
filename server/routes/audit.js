@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { requireAuth } = require('../auth');
 
 // GET /api/audit-logs
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { limit, offset, entity_type } = req.query;
     const l = limit ? parseInt(limit, 10) : 100;
@@ -21,8 +21,8 @@ router.get('/', requireAuth, (req, res) => {
     query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
     params.push(l, o);
 
-    const logs = db.prepare(query).all(...params);
-    const totalCount = db.prepare('SELECT COUNT(*) as count FROM audit_logs').get().count;
+    const logs = await db.prepare(query).all(...params);
+    const totalCount = (await db.prepare('SELECT COUNT(*) as count FROM audit_logs').get()).count;
 
     return res.json({
       success: true,

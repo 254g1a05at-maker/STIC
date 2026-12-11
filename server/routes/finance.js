@@ -5,12 +5,12 @@ const path = require('path');
 const { db } = require('../db');
 const { requireAuth, checkPermission, getRolePermissions } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload, uploadsBase } = require('../upload');
+const { upload, saveUploadedFile } = require('../upload');
 
 // Enforce Finance Section Access:
 // Only Finance Lead, Club Leadership/Representatives, and superadmin are authorized.
 // Content and Documentation Lead, Social Media Lead, Technical Lead, and unauthorized Website Handler are strictly restricted.
-function requireFinanceAccess(req, res, next) {
+async function requireFinanceAccess(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ success: false, message: 'Authentication required.' });
   }
@@ -30,7 +30,7 @@ function requireFinanceAccess(req, res, next) {
   }
 
   if (role === 'STIC Website Handler') {
-    const permissions = getRolePermissions(role, db);
+    const permissions = await getRolePermissions(role, db);
     if (!permissions.manage_finance) {
       return res.status(403).json({
         success: false,
@@ -45,10 +45,10 @@ function requireFinanceAccess(req, res, next) {
 router.use(requireAuth);
 router.use(requireFinanceAccess);
 
-function generateTransactionCode() {
+async function generateTransactionCode() {
   const currentYear = new Date().getFullYear();
   const prefix = `TXN-${currentYear}-`;
-  const lastRow = db.prepare(`
+  const lastRow = await db.prepare(`
     SELECT transaction_code FROM transactions 
     WHERE transaction_code LIKE ? 
     ORDER BY id DESC LIMIT 1
@@ -66,15 +66,15 @@ function generateTransactionCode() {
 }
 
 // GET /api/finance/overview (totals, category breakdown, monthly trends)
-router.get('/overview', (req, res) => {
+router.get('/overview', async (req, res) => {
   try {
     const { year } = req.query;
 
     // Detect active financial year if not explicitly provided
     let selectedYear = year ? parseInt(year, 10) : null;
     if (!selectedYear || isNaN(selectedYear)) {
-      const latestTxn = db.prepare(`
-        SELECT strftime('%Y', date) as yr 
+      const latestTxn = await db.prepare(`
+        SELECT SUBSTR(date, 1, 4) as yr 
         FROM transactions 
         WHERE date IS NOT NULL AND date != ''
         ORDER BY date DESC LIMIT 1
@@ -84,47 +84,47 @@ router.get('/overview', (req, res) => {
     const yearPrefix = `${selectedYear}%`;
 
     // 1. Overall Totals across all time directly from database
-    const incomeTotal = db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Income'").get().total;
-    const expenseTotal = db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Expense'").get().total;
+    const incomeTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Income'").get()).total;
+    const expenseTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Expense'").get()).total;
     const netBalance = incomeTotal - expenseTotal;
-    const totalTransactionsCount = db.prepare("SELECT COUNT(*) as c FROM transactions").get().c;
+    const totalTransactionsCount = (await db.prepare('SELECT COUNT(*) as c FROM transactions').get()).c;
 
     // 2. Totals for selected year
-    const yearIncome = db.prepare(`
+    const yearIncome = (await db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total 
       FROM transactions 
-      WHERE type = 'Income' AND (strftime('%Y', date) = CAST(? AS TEXT) OR date LIKE ?)
-    `).get(selectedYear, yearPrefix).total;
+      WHERE type = 'Income' AND (SUBSTR(date, 1, 4) = CAST(? AS TEXT) OR date LIKE ?)
+    `).get(selectedYear, yearPrefix)).total;
 
-    const yearExpense = db.prepare(`
+    const yearExpense = (await db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total 
       FROM transactions 
-      WHERE type = 'Expense' AND (strftime('%Y', date) = CAST(? AS TEXT) OR date LIKE ?)
-    `).get(selectedYear, yearPrefix).total;
+      WHERE type = 'Expense' AND (SUBSTR(date, 1, 4) = CAST(? AS TEXT) OR date LIKE ?)
+    `).get(selectedYear, yearPrefix)).total;
     const yearBalance = yearIncome - yearExpense;
 
-    // 3. Expenses by Category (HAVING total > 0 so zero-total or deleted categories disappear automatically)
-    const expensesByCategory = db.prepare(`
+    // 3. Expenses by Category
+    const expensesByCategory = await db.prepare(`
       SELECT category, COALESCE(SUM(amount), 0) as total, COUNT(*) as count
       FROM transactions
       WHERE type = 'Expense'
       GROUP BY category
-      HAVING total > 0
+      HAVING COALESCE(SUM(amount), 0) > 0
       ORDER BY total DESC
     `).all();
 
     // 4. Incomes by Category
-    const incomesByCategory = db.prepare(`
+    const incomesByCategory = await db.prepare(`
       SELECT category, COALESCE(SUM(amount), 0) as total, COUNT(*) as count
       FROM transactions
       WHERE type = 'Income'
       GROUP BY category
-      HAVING total > 0
+      HAVING COALESCE(SUM(amount), 0) > 0
       ORDER BY total DESC
     `).all();
 
     // 5. Incomes & Expenses by Program + Central Treasury
-    const financeByProgram = db.prepare(`
+    const financeByProgram = (await db.prepare(`
       SELECT 
         p.id,
         p.program_code,
@@ -135,14 +135,14 @@ router.get('/overview', (req, res) => {
         (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE program_id = p.id AND type = 'Expense') as expense
       FROM programs p
       ORDER BY p.program_date DESC
-    `).all().map(p => ({
+    `).all()).map(p => ({
       ...p,
       balance: p.income - p.expense
     }));
 
     // Check if any general club transactions exist without program_id
-    const generalIncome = db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE program_id IS NULL AND type = 'Income'").get().total;
-    const generalExpense = db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE program_id IS NULL AND type = 'Expense'").get().total;
+    const generalIncome = (await db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE program_id IS NULL AND type = 'Income'").get()).total;
+    const generalExpense = (await db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE program_id IS NULL AND type = 'Expense'").get()).total;
 
     if (generalIncome > 0 || generalExpense > 0) {
       financeByProgram.unshift({
@@ -158,27 +158,24 @@ router.get('/overview', (req, res) => {
       });
     }
 
-    // 6. Monthly Trends for selected year using SQLite month grouping
+    // 6. Monthly Trends for selected year
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const monthlyTrends = [];
 
-    const monthlyRows = db.prepare(`
-      SELECT 
-        CAST(strftime('%m', date) AS INTEGER) as m_num,
-        COALESCE(SUM(CASE WHEN type = 'Income' THEN amount ELSE 0 END), 0) as income,
-        COALESCE(SUM(CASE WHEN type = 'Expense' THEN amount ELSE 0 END), 0) as expense
+    const yearTxns = await db.prepare(`
+      SELECT date, type, amount
       FROM transactions
-      WHERE (strftime('%Y', date) = CAST(? AS TEXT) OR date LIKE ?)
-      GROUP BY m_num
+      WHERE (SUBSTR(date, 1, 4) = CAST(? AS TEXT) OR date LIKE ?)
     `).all(selectedYear, yearPrefix);
 
     const monthMap = {};
-    for (const r of monthlyRows) {
-      if (r.m_num >= 1 && r.m_num <= 12) {
-        monthMap[r.m_num] = {
-          income: Number(r.income || 0),
-          expense: Number(r.expense || 0)
-        };
+    for (const t of yearTxns) {
+      const mStr = String(t.date || '').split('-')[1];
+      const mNum = parseInt(mStr, 10);
+      if (mNum >= 1 && mNum <= 12) {
+        if (!monthMap[mNum]) monthMap[mNum] = { income: 0, expense: 0 };
+        if (t.type === 'Income') monthMap[mNum].income += Number(t.amount || 0);
+        else if (t.type === 'Expense') monthMap[mNum].expense += Number(t.amount || 0);
       }
     }
 
@@ -194,8 +191,8 @@ router.get('/overview', (req, res) => {
     }
 
     // 7. Available years for dropdown switcher
-    const yearRows = db.prepare(`
-      SELECT DISTINCT strftime('%Y', date) as yr 
+    const yearRows = await db.prepare(`
+      SELECT DISTINCT SUBSTR(date, 1, 4) as yr 
       FROM transactions 
       WHERE date IS NOT NULL AND date != ''
       ORDER BY yr DESC
@@ -234,7 +231,7 @@ router.get('/overview', (req, res) => {
 });
 
 // GET /api/finance/transactions (list transactions with full filtering)
-router.get('/transactions', requireAuth, (req, res) => {
+router.get('/transactions', requireAuth, async (req, res) => {
   try {
     const { type, category, program_id, payment_method, search, date_from, date_to } = req.query;
 
@@ -288,7 +285,7 @@ router.get('/transactions', requireAuth, (req, res) => {
 
     query += ` ORDER BY t.date DESC, t.id DESC`;
 
-    const txns = db.prepare(query).all(...params);
+    const txns = await db.prepare(query).all(...params);
     return res.json({ success: true, count: txns.length, data: txns });
   } catch (err) {
     console.error('[TRANSACTIONS GET ERROR]', err);
@@ -297,7 +294,7 @@ router.get('/transactions', requireAuth, (req, res) => {
 });
 
 // POST /api/finance/transactions (create transaction with receipt)
-router.post('/transactions', requireAuth, checkPermission('manage_finance'), upload.single('receipt'), (req, res) => {
+router.post('/transactions', requireAuth, checkPermission('manage_finance'), upload.single('receipt'), async (req, res) => {
   try {
     const {
       transaction_code,
@@ -322,16 +319,16 @@ router.post('/transactions', requireAuth, checkPermission('manage_finance'), upl
       return res.status(400).json({ success: false, message: 'Amount cannot be negative.' });
     }
 
-    const code = (transaction_code && transaction_code.trim()) ? transaction_code.trim() : generateTransactionCode();
+    const code = (transaction_code && transaction_code.trim()) ? transaction_code.trim() : await generateTransactionCode();
 
     let receipt = receipt_url || null;
     if (req.file) {
-      receipt = `/uploads/receipts/${req.file.filename}`;
+      receipt = await saveUploadedFile(req.file, 'receipts');
     }
 
     const progId = program_id ? Number(program_id) : null;
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO transactions (
         transaction_code, program_id, type, amount, category, 
         description, date, payment_method, source_vendor, receipt_url, 
@@ -355,7 +352,7 @@ router.post('/transactions', requireAuth, checkPermission('manage_finance'), upl
     );
 
     const txnId = result.lastInsertRowid;
-    const created = db.prepare(`
+    const created = await db.prepare(`
       SELECT t.*, p.name as program_name 
       FROM transactions t 
       LEFT JOIN programs p ON t.program_id = p.id 
@@ -390,10 +387,10 @@ router.post('/transactions', requireAuth, checkPermission('manage_finance'), upl
 });
 
 // PUT /api/finance/transactions/:id (edit transaction)
-router.put('/transactions/:id', requireAuth, checkPermission('manage_finance'), upload.single('receipt'), (req, res) => {
+router.put('/transactions/:id', requireAuth, checkPermission('manage_finance'), upload.single('receipt'), async (req, res) => {
   try {
     const txnId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txnId);
+    const existing = await db.prepare('SELECT * FROM transactions WHERE id = ?').get(txnId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Transaction not found.' });
     }
@@ -413,7 +410,7 @@ router.put('/transactions/:id', requireAuth, checkPermission('manage_finance'), 
 
     let receipt = existing.receipt_url;
     if (req.file) {
-      receipt = `/uploads/receipts/${req.file.filename}`;
+      receipt = await saveUploadedFile(req.file, 'receipts');
     } else if (receipt_url !== undefined) {
       receipt = receipt_url;
     }
@@ -421,7 +418,7 @@ router.put('/transactions/:id', requireAuth, checkPermission('manage_finance'), 
     const amt = amount !== undefined ? parseFloat(amount) : existing.amount;
     const progId = program_id !== undefined ? (program_id ? Number(program_id) : null) : existing.program_id;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE transactions SET
         program_id = ?,
         type = COALESCE(?, type),
@@ -451,7 +448,7 @@ router.put('/transactions/:id', requireAuth, checkPermission('manage_finance'), 
       txnId
     );
 
-    const updated = db.prepare(`
+    const updated = await db.prepare(`
       SELECT t.*, p.name as program_name 
       FROM transactions t 
       LEFT JOIN programs p ON t.program_id = p.id 
@@ -496,7 +493,7 @@ router.put('/transactions/:id', requireAuth, checkPermission('manage_finance'), 
 });
 
 // POST /api/finance/transactions/batch-delete (delete multiple selected records)
-router.post('/transactions/batch-delete', requireAuth, checkPermission('manage_finance'), (req, res) => {
+router.post('/transactions/batch-delete', requireAuth, checkPermission('manage_finance'), async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
@@ -514,18 +511,18 @@ router.post('/transactions/batch-delete', requireAuth, checkPermission('manage_f
     let deletedCount = 0;
     let totalAmount = 0;
 
-    const executeBatch = db.transaction((idList) => {
+    const executeBatch = db.transaction(async (idList) => {
       for (const id of idList) {
-        const row = getInfoStmt.get(id);
+        const row = await getInfoStmt.get(id);
         if (row) {
-          deleteStmt.run(id);
+          await deleteStmt.run(id);
           deletedCount++;
           totalAmount += Number(row.amount || 0);
         }
       }
     });
 
-    executeBatch(numericIds);
+    await executeBatch(numericIds);
 
     logActivity(req, {
       department: 'Finance & Accounts',
@@ -547,7 +544,7 @@ router.post('/transactions/batch-delete', requireAuth, checkPermission('manage_f
 });
 
 // POST /api/finance/reset-summary (safe recalculate or audited complete reset)
-router.post('/reset-summary', requireAuth, (req, res) => {
+router.post('/reset-summary', requireAuth, async (req, res) => {
   try {
     const { mode, confirmation } = req.body;
 
@@ -559,8 +556,8 @@ router.post('/reset-summary', requireAuth, (req, res) => {
         });
       }
 
-      const count = db.prepare('SELECT COUNT(*) as c FROM transactions').get().c;
-      db.prepare('DELETE FROM transactions').run();
+      const count = (await db.prepare('SELECT COUNT(*) as c FROM transactions').get()).c;
+      await db.prepare('DELETE FROM transactions').run();
       logActivity(req, {
         department: 'Finance & Accounts',
         action: 'Deleted',
@@ -586,15 +583,15 @@ router.post('/reset-summary', requireAuth, (req, res) => {
 });
 
 // DELETE /api/finance/transactions/:id
-router.delete('/transactions/:id', requireAuth, checkPermission('manage_finance'), (req, res) => {
+router.delete('/transactions/:id', requireAuth, checkPermission('manage_finance'), async (req, res) => {
   try {
     const txnId = Number(req.params.id);
-    const existing = db.prepare('SELECT transaction_code, amount, type FROM transactions WHERE id = ?').get(txnId);
+    const existing = await db.prepare('SELECT transaction_code, amount, type FROM transactions WHERE id = ?').get(txnId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Transaction not found.' });
     }
 
-    db.prepare('DELETE FROM transactions WHERE id = ?').run(txnId);
+    await db.prepare('DELETE FROM transactions WHERE id = ?').run(txnId);
     logActivity(req, {
       department: 'Finance & Accounts',
       action: 'Deleted',

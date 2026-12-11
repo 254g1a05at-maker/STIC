@@ -6,11 +6,10 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
-const { initDb } = require('./server/db');
+const { initDb, isPg } = require('./server/db');
+const { isCloudinaryEnabled } = require('./server/upload');
 
-// Initialize SQLite database schema & seeds
-initDb();
-
+// Initialize database schema & seeds before accepting HTTP requests
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -53,6 +52,8 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     app: 'STIC – Innovate. Sustain. Impact.',
+    database: isPg ? 'neon-postgres' : 'sqlite',
+    mediaStorage: isCloudinaryEnabled() ? 'cloudinary' : 'local',
     time: new Date().toISOString()
   });
 });
@@ -91,11 +92,18 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`=======================================================`);
-  console.log(` STIC Club Management Server is Running on port ${PORT}`);
-  console.log(` Brand: STIC – Innovate. Sustain. Impact.`);
-  console.log(` Web Portal: http://localhost:${PORT}`);
-  console.log(` Default Admin: admin / admin@123`);
-  console.log(`=======================================================`);
-});
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`=======================================================`);
+      console.log(` STIC Club Management Server is Running on port ${PORT}`);
+      console.log(` Database: ${isPg ? 'Neon PostgreSQL' : 'Local SQLite (data/stic.db)'}`);
+      console.log(` Media Storage: ${isCloudinaryEnabled() ? 'Cloudinary Cloud' : 'Local Disk (/uploads)'}`);
+      console.log(` Web Portal: http://localhost:${PORT}`);
+      console.log(`=======================================================`);
+    });
+  })
+  .catch((err) => {
+    console.error('[FATAL] Failed to initialize database:', err);
+    process.exit(1);
+  });

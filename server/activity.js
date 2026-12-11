@@ -34,7 +34,7 @@ function getISTTimestamp(date = new Date()) {
  * @param {object|string} reqOrRole - express request object or role name string
  * @param {object} options - { department, action, change, previous_value, new_value }
  */
-function logActivity(reqOrRole, options = {}) {
+async function logActivity(reqOrRole, options = {}) {
   try {
     let role = 'Admin';
     let userName = 'Administrator';
@@ -102,7 +102,7 @@ function logActivity(reqOrRole, options = {}) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    stmt.run(
+    await stmt.run(
       role,
       userName,
       department,

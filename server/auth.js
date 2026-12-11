@@ -346,7 +346,7 @@ function comparePassword(plainPassword, hash) {
 }
 
 // Fetch active permissions for a given role from the database
-function getRolePermissions(role, db) {
+async function getRolePermissions(role, db) {
   const normRole = (role || '').trim();
 
   // 1. Finance Lead & Co-Lead: Open finance access
@@ -408,7 +408,7 @@ function getRolePermissions(role, db) {
   // STIC Website Handler permissions from database
   if (db) {
     try {
-      const row = db.prepare('SELECT permissions_json FROM role_permissions WHERE role = ?').get('STIC Website Handler');
+      const row = await db.prepare('SELECT permissions_json FROM role_permissions WHERE role = ?').get('STIC Website Handler');
       if (row && row.permissions_json) {
         const customPermissions = JSON.parse(row.permissions_json);
         return {
@@ -459,7 +459,7 @@ function requireAuth(req, res, next) {
 
 // Permission checking middleware for STIC Website Handler
 function checkPermission(permissionKey) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
@@ -470,7 +470,7 @@ function checkPermission(permissionKey) {
     }
 
     const { db } = require('./db');
-    const permissions = getRolePermissions(req.user.role, db);
+    const permissions = await getRolePermissions(req.user.role, db);
 
     if (permissions[permissionKey]) {
       return next();

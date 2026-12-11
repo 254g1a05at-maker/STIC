@@ -5,7 +5,7 @@ const { requireAuth, checkPermission } = require('../auth');
 const { logActivity } = require('../activity');
 
 // GET /api/announcements (list all announcements)
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const { activeOnly } = req.query;
     let query = 'SELECT * FROM website_announcements';
@@ -17,7 +17,7 @@ router.get('/', (req, res) => {
 
     query += ' ORDER BY display_order ASC, created_at DESC';
 
-    const announcements = db.prepare(query).all(...params);
+    const announcements = await db.prepare(query).all(...params);
     return res.json({ success: true, data: announcements });
   } catch (err) {
     console.error('[ANNOUNCEMENTS GET ERROR]', err);
@@ -26,7 +26,7 @@ router.get('/', (req, res) => {
 });
 
 // POST /api/announcements (create announcement)
-router.post('/', requireAuth, checkPermission('manage_announcements'), (req, res) => {
+router.post('/', requireAuth, checkPermission('manage_announcements'), async (req, res) => {
   try {
     const { title, content, category, priority, link_url, link_label, display_order, is_active } = req.body;
 
@@ -44,7 +44,7 @@ router.post('/', requireAuth, checkPermission('manage_announcements'), (req, res
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    const result = stmt.run(
+    const result = await stmt.run(
       title.trim(),
       content.trim(),
       category || 'Announcement',
@@ -56,7 +56,7 @@ router.post('/', requireAuth, checkPermission('manage_announcements'), (req, res
       req.user.full_name || req.user.role
     );
 
-    const created = db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(result.lastInsertRowid);
+    const created = await db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(result.lastInsertRowid);
     logActivity(req, {
       department: 'Website & Announcements',
       action: 'Created',
@@ -76,12 +76,12 @@ router.post('/', requireAuth, checkPermission('manage_announcements'), (req, res
 });
 
 // PUT /api/announcements/:id (update announcement)
-router.put('/:id', requireAuth, checkPermission('manage_announcements'), (req, res) => {
+router.put('/:id', requireAuth, checkPermission('manage_announcements'), async (req, res) => {
   try {
     const { id } = req.params;
     const { title, content, category, priority, link_url, link_label, display_order, is_active } = req.body;
 
-    const existing = db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(id);
+    const existing = await db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(id);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Announcement not found.' });
     }
@@ -93,7 +93,7 @@ router.put('/:id', requireAuth, checkPermission('manage_announcements'), (req, r
       WHERE id = ?
     `);
 
-    stmt.run(
+    await stmt.run(
       title ? title.trim() : existing.title,
       content ? content.trim() : existing.content,
       category || existing.category,
@@ -105,7 +105,7 @@ router.put('/:id', requireAuth, checkPermission('manage_announcements'), (req, r
       id
     );
 
-    const updated = db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(id);
+    const updated = await db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(id);
 
     logActivity(req, {
       department: 'Website & Announcements',
@@ -127,16 +127,16 @@ router.put('/:id', requireAuth, checkPermission('manage_announcements'), (req, r
 });
 
 // PATCH /api/announcements/:id/toggle (toggle active status)
-router.patch('/:id/toggle', requireAuth, checkPermission('manage_announcements'), (req, res) => {
+router.patch('/:id/toggle', requireAuth, checkPermission('manage_announcements'), async (req, res) => {
   try {
     const { id } = req.params;
-    const existing = db.prepare('SELECT id, is_active, title FROM website_announcements WHERE id = ?').get(id);
+    const existing = await db.prepare('SELECT id, is_active, title FROM website_announcements WHERE id = ?').get(id);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Announcement not found.' });
     }
 
     const nextStatus = existing.is_active ? 0 : 1;
-    db.prepare('UPDATE website_announcements SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(nextStatus, id);
+    await db.prepare('UPDATE website_announcements SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(nextStatus, id);
 
     logActivity(req, {
       department: 'Website & Announcements',
@@ -158,15 +158,15 @@ router.patch('/:id/toggle', requireAuth, checkPermission('manage_announcements')
 });
 
 // DELETE /api/announcements/:id (delete announcement)
-router.delete('/:id', requireAuth, checkPermission('manage_announcements'), (req, res) => {
+router.delete('/:id', requireAuth, checkPermission('manage_announcements'), async (req, res) => {
   try {
     const { id } = req.params;
-    const existing = db.prepare('SELECT id, title FROM website_announcements WHERE id = ?').get(id);
+    const existing = await db.prepare('SELECT id, title FROM website_announcements WHERE id = ?').get(id);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Announcement not found.' });
     }
 
-    db.prepare('DELETE FROM website_announcements WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM website_announcements WHERE id = ?').run(id);
 
     logActivity(req, {
       department: 'Website & Announcements',

@@ -3,32 +3,32 @@ const router = express.Router();
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
 
-router.get('/stats', requireAuth, (req, res) => {
+router.get('/stats', requireAuth, async (req, res) => {
   try {
     // Total members
-    const totalMembers = db.prepare('SELECT COUNT(*) as count FROM club_members').get().count;
-    const activeMembers = db.prepare("SELECT COUNT(*) as count FROM club_members WHERE status = 'Active'").get().count;
+    const totalMembers = (await db.prepare('SELECT COUNT(*) as count FROM club_members').get()).count;
+    const activeMembers = (await db.prepare("SELECT COUNT(*) as count FROM club_members WHERE status = 'Active'").get()).count;
 
     // Total departments
-    const totalDepartments = db.prepare('SELECT COUNT(*) as count FROM departments').get().count;
+    const totalDepartments = (await db.prepare('SELECT COUNT(*) as count FROM departments').get()).count;
 
     // Total programs & by status
-    const totalPrograms = db.prepare('SELECT COUNT(*) as count FROM programs').get().count;
-    const upcomingPrograms = db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Upcoming'").get().count;
-    const completedPrograms = db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Completed'").get().count;
-    const ongoingPrograms = db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Ongoing'").get().count;
-    const plannedPrograms = db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Planned'").get().count;
+    const totalPrograms = (await db.prepare('SELECT COUNT(*) as count FROM programs').get()).count;
+    const upcomingPrograms = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Upcoming'").get()).count;
+    const completedPrograms = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Completed'").get()).count;
+    const ongoingPrograms = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Ongoing'").get()).count;
+    const plannedPrograms = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE status = 'Planned'").get()).count;
 
     // Finance calculations
-    const incomeRow = db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Income'").get();
-    const expenseRow = db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Expense'").get();
+    const incomeRow = await db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Income'").get();
+    const expenseRow = await db.prepare("SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'Expense'").get();
     const totalCollected = incomeRow.total;
     const totalSpent = expenseRow.total;
     const currentBalance = totalCollected - totalSpent;
 
     // Total sponsors
-    const totalSponsorsCount = db.prepare('SELECT COUNT(*) as count FROM sponsors').get().count;
-    const totalSponsorshipSum = db.prepare('SELECT COALESCE(SUM(amount), 0) as total FROM sponsors').get().total;
+    const totalSponsorsCount = (await db.prepare('SELECT COUNT(*) as count FROM sponsors').get()).count;
+    const totalSponsorshipSum = (await db.prepare('SELECT COALESCE(SUM(amount), 0) as total FROM sponsors').get()).total;
 
     // Programs this month and this year
     const currentYear = new Date().getFullYear();
@@ -36,15 +36,15 @@ router.get('/stats', requireAuth, (req, res) => {
     const yearPrefix = `${currentYear}%`;
     const monthPrefix = `${currentYear}-${currentMonthStr}%`;
 
-    const programsThisYear = db.prepare("SELECT COUNT(*) as count FROM programs WHERE program_date LIKE ?").get(yearPrefix).count;
-    const programsThisMonth = db.prepare("SELECT COUNT(*) as count FROM programs WHERE program_date LIKE ?").get(monthPrefix).count;
+    const programsThisYear = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE program_date LIKE ?").get(yearPrefix)).count;
+    const programsThisMonth = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE program_date LIKE ?").get(monthPrefix)).count;
 
     // Monthly program counts for current year (Jan to Dec)
     const monthlyPrograms = [];
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     for (let m = 1; m <= 12; m++) {
       const mStr = `${currentYear}-${String(m).padStart(2, '0')}%`;
-      const count = db.prepare("SELECT COUNT(*) as count FROM programs WHERE program_date LIKE ?").get(mStr).count;
+      const count = (await db.prepare("SELECT COUNT(*) as count FROM programs WHERE program_date LIKE ?").get(mStr)).count;
       monthlyPrograms.push({
         month: monthNames[m - 1],
         monthNum: m,
@@ -53,7 +53,7 @@ router.get('/stats', requireAuth, (req, res) => {
     }
 
     // Members by department with Lead & 2 Co-Lead names
-    const deptStats = db.prepare(`
+    const deptStats = await db.prepare(`
       SELECT 
         d.id,
         d.name,
@@ -75,7 +75,7 @@ router.get('/stats', requireAuth, (req, res) => {
     `).all();
 
     // Recent programs (latest 5)
-    const recentPrograms = db.prepare(`
+    const recentPrograms = (await db.prepare(`
       SELECT 
         p.*,
         (SELECT COUNT(*) FROM photos WHERE program_id = p.id) as photo_count,
@@ -86,13 +86,13 @@ router.get('/stats', requireAuth, (req, res) => {
       FROM programs p
       ORDER BY p.program_date DESC, p.id DESC
       LIMIT 5
-    `).all().map(p => ({
+    `).all()).map(p => ({
       ...p,
       balance: p.income - p.expense
     }));
 
     // Recent financial transactions (latest 5)
-    const recentTransactions = db.prepare(`
+    const recentTransactions = await db.prepare(`
       SELECT t.*, p.name as program_name 
       FROM transactions t
       LEFT JOIN programs p ON t.program_id = p.id
@@ -101,14 +101,14 @@ router.get('/stats', requireAuth, (req, res) => {
     `).all();
 
     // Recent system audit logs / activity
-    const recentActivities = db.prepare(`
+    const recentActivities = await db.prepare(`
       SELECT * FROM audit_logs
       ORDER BY created_at DESC
       LIMIT 6
     `).all();
 
     // Club general settings
-    const settingsRows = db.prepare('SELECT key, value FROM club_settings').all();
+    const settingsRows = await db.prepare('SELECT key, value FROM club_settings').all();
     const clubSettings = {};
     settingsRows.forEach(r => { clubSettings[r.key] = r.value; });
 

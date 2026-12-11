@@ -1,23 +1,28 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Default Supabase Cloud Database Credentials provided for STIC
-export const DEFAULT_SUPABASE_URL = 'https://ymmomauxfwnbqkmuxncw.supabase.co';
-export const DEFAULT_SUPABASE_KEY = 'sb_publishable_t-RyKUjbY2rllypPK_PeUw_ibvV3djU';
+// Client-side direct Supabase is disabled by default so all traffic routes through
+// the Express backend (Neon PostgreSQL + Cloudinary), avoiding ISP DNS blocks on supabase.co.
+export const DEFAULT_SUPABASE_URL = '';
+export const DEFAULT_SUPABASE_KEY = '';
 
-// Retrieve credentials from localStorage, Vite environment variables, or defaults
+// Retrieve credentials only when client-side Supabase is explicitly enabled
 export const getSupabaseConfig = () => {
+  const enabled = import.meta.env.VITE_ENABLE_CLIENT_SUPABASE === 'true';
+  if (!enabled) {
+    return { url: '', key: '', isFromEnv: false };
+  }
   const localUrl = localStorage.getItem('stic_supabase_url');
   const localKey = localStorage.getItem('stic_supabase_key');
   const envUrl = import.meta.env.VITE_SUPABASE_URL || '';
   const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
-  const url = (localUrl && localUrl.trim() !== '' ? localUrl : (envUrl || DEFAULT_SUPABASE_URL)).trim();
-  const key = (localKey && localKey.trim() !== '' ? localKey : (envKey || DEFAULT_SUPABASE_KEY)).trim();
+  const url = (localUrl && localUrl.trim() !== '' ? localUrl : envUrl).trim();
+  const key = (localKey && localKey.trim() !== '' ? localKey : envKey).trim();
 
   return {
     url,
     key,
-    isFromEnv: Boolean(!localUrl && (envUrl || DEFAULT_SUPABASE_URL))
+    isFromEnv: Boolean(!localUrl && envUrl)
   };
 };
 

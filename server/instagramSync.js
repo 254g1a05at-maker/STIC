@@ -31,9 +31,9 @@ function getISTTimestamp(date = new Date()) {
 /**
  * Helper to get a club setting value
  */
-function getSetting(key, defaultValue = '') {
+async function getSetting(key, defaultValue = '') {
   try {
-    const row = db.prepare('SELECT value FROM club_settings WHERE key = ?').get(key);
+    const row = await db.prepare('SELECT value FROM club_settings WHERE key = ?').get(key);
     return row ? row.value : defaultValue;
   } catch (err) {
     return defaultValue;
@@ -43,9 +43,9 @@ function getSetting(key, defaultValue = '') {
 /**
  * Helper to set a club setting value
  */
-function setSetting(key, value) {
+async function setSetting(key, value) {
   try {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO club_settings (key, value, updated_at)
       VALUES (?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
@@ -58,14 +58,14 @@ function setSetting(key, value) {
 /**
  * Retrieve public Instagram Connection status (Safe, no secret/token leakage)
  */
-function getInstagramStatus() {
-  const connected = getSetting('instagram_connected', '0') === '1';
-  const username = getSetting('instagram_username', '');
-  const accountName = getSetting('instagram_account_name', '');
-  const lastSyncTime = getSetting('instagram_last_sync_time', '');
-  const lastSyncStatus = getSetting('instagram_last_sync_status', connected ? 'connected' : 'disconnected');
-  const lastError = getSetting('instagram_last_error', '');
-  const tokenExpiresAt = getSetting('instagram_token_expires_at', '');
+async function getInstagramStatus() {
+  const connected = (await getSetting('instagram_connected', '0')) === '1';
+  const username = await getSetting('instagram_username', '');
+  const accountName = await getSetting('instagram_account_name', '');
+  const lastSyncTime = await getSetting('instagram_last_sync_time', '');
+  const lastSyncStatus = await getSetting('instagram_last_sync_status', connected ? 'connected' : 'disconnected');
+  const lastError = await getSetting('instagram_last_error', '');
+  const tokenExpiresAt = await getSetting('instagram_token_expires_at', '');
 
   // Check if token has expired based on stored expiry
   let isExpired = false;
@@ -78,7 +78,7 @@ function getInstagramStatus() {
     } catch (e) {}
   }
 
-  const appId = process.env.INSTAGRAM_CLIENT_ID || process.env.META_APP_ID || getSetting('instagram_client_id', '');
+  const appId = process.env.INSTAGRAM_CLIENT_ID || process.env.META_APP_ID || (await getSetting('instagram_client_id', ''));
 
   return {
     connected: connected && !isExpired,
@@ -96,15 +96,15 @@ function getInstagramStatus() {
 /**
  * Generate official Meta / Instagram OAuth Dialog URL
  */
-function getOAuthUrl(redirectUri) {
-  const appId = process.env.INSTAGRAM_CLIENT_ID || process.env.META_APP_ID || getSetting('instagram_client_id', '');
+async function getOAuthUrl(redirectUri) {
+  const appId = process.env.INSTAGRAM_CLIENT_ID || process.env.META_APP_ID || (await getSetting('instagram_client_id', ''));
   if (!appId) {
     throw new Error('Meta App ID is not configured. Please provide your Meta App ID in environment variables or connection settings.');
   }
 
-  const callback = redirectUri || getSetting('instagram_redirect_uri', 'http://localhost:5000/api/social/instagram/callback');
+  const callback = redirectUri || (await getSetting('instagram_redirect_uri', 'http://localhost:5000/api/social/instagram/callback'));
   const state = 'stic_ig_' + Math.random().toString(36).substring(2, 15);
-  setSetting('instagram_oauth_state', state);
+  await setSetting('instagram_oauth_state', state);
 
   // Official Meta OAuth URL for Instagram Graph API & Instagram Business Login
   return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${encodeURIComponent(appId)}&redirect_uri=${encodeURIComponent(callback)}&scope=instagram_basic,pages_show_list,pages_read_engagement&response_type=code&state=${state}`;
@@ -114,9 +114,9 @@ function getOAuthUrl(redirectUri) {
  * Exchange OAuth authorization code for Access Token
  */
 async function exchangeCodeForToken(code, redirectUri, reqUser = null) {
-  const appId = process.env.INSTAGRAM_CLIENT_ID || process.env.META_APP_ID || getSetting('instagram_client_id', '');
-  const appSecret = process.env.INSTAGRAM_CLIENT_SECRET || process.env.META_APP_SECRET || getSetting('instagram_client_secret', '');
-  const callback = redirectUri || getSetting('instagram_redirect_uri', 'http://localhost:5000/api/social/instagram/callback');
+  const appId = process.env.INSTAGRAM_CLIENT_ID || process.env.META_APP_ID || (await getSetting('instagram_client_id', ''));
+  const appSecret = process.env.INSTAGRAM_CLIENT_SECRET || process.env.META_APP_SECRET || (await getSetting('instagram_client_secret', ''));
+  const callback = redirectUri || (await getSetting('instagram_redirect_uri', 'http://localhost:5000/api/social/instagram/callback'));
 
   if (!appId || !appSecret) {
     throw new Error('Meta App ID and Secret must be configured on the server to complete OAuth code exchange.');
@@ -229,17 +229,17 @@ async function connectWithToken(accessToken, options = {}) {
   const expiryDate = options.expiryDate || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
 
   // Save connection credentials securely in database
-  setSetting('instagram_connected', '1');
-  setSetting('instagram_access_token', token);
-  setSetting('instagram_user_id', igUserId);
-  setSetting('instagram_username', igUsername);
-  setSetting('instagram_account_name', igAccountName);
-  setSetting('instagram_token_expires_at', expiryDate);
-  setSetting('instagram_last_sync_status', 'connected');
-  setSetting('instagram_last_error', '');
+  await setSetting('instagram_connected', '1');
+  await setSetting('instagram_access_token', token);
+  await setSetting('instagram_user_id', igUserId);
+  await setSetting('instagram_username', igUsername);
+  await setSetting('instagram_account_name', igAccountName);
+  await setSetting('instagram_token_expires_at', expiryDate);
+  await setSetting('instagram_last_sync_status', 'connected');
+  await setSetting('instagram_last_error', '');
 
-  if (options.app_id) setSetting('instagram_client_id', options.app_id.trim());
-  if (options.app_secret) setSetting('instagram_client_secret', options.app_secret.trim());
+  if (options.app_id) await setSetting('instagram_client_id', options.app_id.trim());
+  if (options.app_secret) await setSetting('instagram_client_secret', options.app_secret.trim());
 
   if (options.reqUser) {
     logActivity(options.reqUser, {
@@ -272,12 +272,12 @@ async function connectWithToken(accessToken, options = {}) {
 /**
  * Disconnect Instagram account
  */
-function disconnectInstagram(reqUser = null) {
-  const currentUsername = getSetting('instagram_username', 'STIC Instagram');
-  setSetting('instagram_connected', '0');
-  setSetting('instagram_access_token', '');
-  setSetting('instagram_last_sync_status', 'disconnected');
-  setSetting('instagram_last_error', '');
+async function disconnectInstagram(reqUser = null) {
+  const currentUsername = await getSetting('instagram_username', 'STIC Instagram');
+  await setSetting('instagram_connected', '0');
+  await setSetting('instagram_access_token', '');
+  await setSetting('instagram_last_sync_status', 'disconnected');
+  await setSetting('instagram_last_error', '');
 
   if (reqUser) {
     logActivity(reqUser, {
@@ -299,19 +299,19 @@ function disconnectInstagram(reqUser = null) {
  * - Records real IST timestamps
  */
 async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
-  const connected = getSetting('instagram_connected', '0') === '1';
+  const connected = (await getSetting('instagram_connected', '0')) === '1';
   if (!connected) {
     throw new Error('STIC Instagram is not connected. Connect the account to enable synchronization.');
   }
 
-  const token = getSetting('instagram_access_token', '');
+  const token = await getSetting('instagram_access_token', '');
   if (!token) {
     throw new Error('Access token missing. Please reconnect STIC Instagram.');
   }
 
-  const userId = getSetting('instagram_user_id', '');
+  const userId = await getSetting('instagram_user_id', '');
 
-  setSetting('instagram_last_sync_status', 'syncing');
+  await setSetting('instagram_last_sync_status', 'syncing');
 
   let mediaItems = [];
   let apiEndpoint = `https://graph.instagram.com/me/media?fields=id,caption,media_type,media_url,permalink,thumbnail_url,timestamp,username&limit=100&access_token=${encodeURIComponent(token)}`;
@@ -330,19 +330,19 @@ async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
     if (json.error) {
       // Check for OAuth / Token Expiry error (Code 190)
       if (json.error.code === 190 || json.error.type === 'OAuthException') {
-        setSetting('instagram_last_sync_status', 'expired');
-        setSetting('instagram_last_error', 'Instagram authorization expired or was revoked. Please reconnect.');
+        await setSetting('instagram_last_sync_status', 'expired');
+        await setSetting('instagram_last_error', 'Instagram authorization expired or was revoked. Please reconnect.');
         throw new Error('Instagram authorization expired or was revoked. Please reconnect.');
       }
-      setSetting('instagram_last_sync_status', 'failed');
-      setSetting('instagram_last_error', json.error.message || 'Instagram API synchronization failed.');
+      await setSetting('instagram_last_sync_status', 'failed');
+      await setSetting('instagram_last_error', json.error.message || 'Instagram API synchronization failed.');
       throw new Error(json.error.message || 'Failed to fetch media from Instagram API.');
     }
 
     mediaItems = json.data || [];
   } catch (err) {
-    setSetting('instagram_last_sync_status', 'failed');
-    setSetting('instagram_last_error', err.message);
+    await setSetting('instagram_last_sync_status', 'failed');
+    await setSetting('instagram_last_error', err.message);
     throw err;
   }
 
@@ -379,7 +379,7 @@ async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
     )
   `);
 
-  const syncTx = db.transaction((items) => {
+  const syncTx = db.transaction(async (items) => {
     for (const item of items) {
       if (!item.id) continue;
 
@@ -427,9 +427,9 @@ async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
       const dd = String(pubDate.getDate()).padStart(2, '0');
       const dateOnlyStr = `${yyyy}-${mm}-${dd}`;
 
-      const existing = checkStmt.get(igMediaId);
+      const existing = await checkStmt.get(igMediaId);
       if (existing) {
-        updateStmt.run(
+        await updateStmt.run(
           caption,
           posterUrl,
           thumbUrl,
@@ -444,7 +444,7 @@ async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
         );
         updatedCount++;
       } else {
-        insertStmt.run(
+        await insertStmt.run(
           postType,
           permalink,
           caption,
@@ -463,16 +463,16 @@ async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
     }
   });
 
-  syncTx(mediaItems);
+  await syncTx(mediaItems);
 
   // Update last sync time in Real IST
   const { fullStr: currentIST } = getISTTimestamp(new Date());
-  setSetting('instagram_last_sync_time', currentIST);
-  setSetting('instagram_last_sync_status', 'success');
-  setSetting('instagram_last_error', '');
+  await setSetting('instagram_last_sync_time', currentIST);
+  await setSetting('instagram_last_sync_status', 'success');
+  await setSetting('instagram_last_error', '');
 
   // Retrieve current latest post
-  const latestPost = getLatestPost();
+  const latestPost = await getLatestPost();
 
   if (insertedCount > 0 || triggerType === 'manual') {
     const actor = reqUser || { username: 'System Cron', role: 'System' };
@@ -499,10 +499,10 @@ async function syncInstagramMedia(triggerType = 'automatic', reqUser = null) {
  * Get the single latest Instagram post dynamically
  * Always determined by newest published_at timestamp
  */
-function getLatestPost() {
+async function getLatestPost() {
   try {
     // 1. First priority: Synced Instagram posts with actual published_at timestamp
-    const latestIg = db.prepare(`
+    const latestIg = await db.prepare(`
       SELECT * FROM social_media_posts
       WHERE instagram_media_id IS NOT NULL AND LOWER(platform) = 'instagram'
       ORDER BY published_at DESC, id DESC
@@ -514,7 +514,7 @@ function getLatestPost() {
     }
 
     // 2. Fallback: Any Instagram post in the archive
-    const anyIg = db.prepare(`
+    const anyIg = await db.prepare(`
       SELECT * FROM social_media_posts
       WHERE LOWER(platform) = 'instagram'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
@@ -531,9 +531,9 @@ function getLatestPost() {
 /**
  * Get the single latest WhatsApp broadcast message dynamically
  */
-function getLatestWhatsAppMessage() {
+async function getLatestWhatsAppMessage() {
   try {
-    const latestWhatsApp = db.prepare(`
+    const latestWhatsApp = await db.prepare(`
       SELECT * FROM social_media_posts
       WHERE LOWER(platform) = 'whatsapp'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
@@ -549,9 +549,9 @@ function getLatestWhatsAppMessage() {
 /**
  * Get top WhatsApp messages: New Message (index 0) and Last Message (index 1)
  */
-function getTopWhatsAppMessages(limit = 2) {
+async function getTopWhatsAppMessages(limit = 2) {
   try {
-    const messages = db.prepare(`
+    const messages = await db.prepare(`
       SELECT * FROM social_media_posts
       WHERE LOWER(platform) = 'whatsapp'
       ORDER BY COALESCE(published_at, publication_date || 'T00:00:00Z') DESC, id DESC
@@ -583,7 +583,7 @@ function startScheduledSync(intervalMinutes = 15) {
 
   scheduledSyncInterval = setInterval(async () => {
     try {
-      const connected = getSetting('instagram_connected', '0') === '1';
+      const connected = (await getSetting('instagram_connected', '0')) === '1';
       if (connected) {
         console.log('[INSTAGRAM SYNC] Running scheduled background synchronization...');
         await syncInstagramMedia('scheduled');

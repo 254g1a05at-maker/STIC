@@ -3,10 +3,10 @@ const router = express.Router();
 const { db } = require('../db');
 const { requireAuth, checkPermission } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload } = require('../upload');
+const { upload, saveUploadedFile } = require('../upload');
 
 // GET /api/members (list with search, filter, and sort)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { search, department_id, year, branch, section, status, role, sort_by, order } = req.query;
 
@@ -78,7 +78,7 @@ router.get('/', requireAuth, (req, res) => {
 
     query += ` ${orderByClause}`;
 
-    const members = db.prepare(query).all(...params);
+    const members = await db.prepare(query).all(...params);
     return res.json({ success: true, count: members.length, data: members });
   } catch (err) {
     console.error('[MEMBERS GET ERROR]', err);
@@ -87,9 +87,9 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // GET /api/members/:id (single member with details & coordinated programs)
-router.get('/:id', requireAuth, (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   try {
-    const member = db.prepare(`
+    const member = await db.prepare(`
       SELECT 
         m.*,
         d.name as department_name,
@@ -104,7 +104,7 @@ router.get('/:id', requireAuth, (req, res) => {
     }
 
     // Coordinated programs
-    const coordinatedPrograms = db.prepare(`
+    const coordinatedPrograms = await db.prepare(`
       SELECT p.*, pc.role_title
       FROM program_coordinators pc
       JOIN programs p ON pc.program_id = p.id
@@ -126,7 +126,7 @@ router.get('/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/members (create member)
-router.post('/', requireAuth, checkPermission('manage_members'), upload.single('avatar'), (req, res) => {
+router.post('/', requireAuth, checkPermission('manage_members'), upload.single('avatar'), async (req, res) => {
   try {
     const {
       full_name,
@@ -150,21 +150,21 @@ router.post('/', requireAuth, checkPermission('manage_members'), upload.single('
     }
 
     // Check duplicate college ID
-    const existing = db.prepare('SELECT id FROM club_members WHERE college_id = ?').get(college_id.trim());
+    const existing = await db.prepare('SELECT id FROM club_members WHERE college_id = ?').get(college_id.trim());
     if (existing) {
       return res.status(400).json({ success: false, message: `Member with College ID "${college_id}" already exists.` });
     }
 
     let profilePhoto = profile_photo || profile_photo_url || null;
     if (req.file) {
-      profilePhoto = `/uploads/avatars/${req.file.filename}`;
+      profilePhoto = await saveUploadedFile(req.file, 'avatars');
     }
 
     const deptId = department_id ? Number(department_id) : null;
     const memberStatus = status || 'Active';
     const joinDate = joining_date || new Date().toISOString().split('T')[0];
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO club_members (
         full_name, college_id, email, phone, year, branch, section, position, 
         department_id, profile_photo, joining_date, status, notes, 
@@ -189,7 +189,7 @@ router.post('/', requireAuth, checkPermission('manage_members'), upload.single('
     );
 
     const newMemberId = result.lastInsertRowid;
-    const createdMember = db.prepare(`
+    const createdMember = await db.prepare(`
       SELECT m.*, d.name as department_name 
       FROM club_members m
       LEFT JOIN departments d ON m.department_id = d.id
@@ -224,10 +224,10 @@ router.post('/', requireAuth, checkPermission('manage_members'), upload.single('
 });
 
 // PUT /api/members/:id (update member)
-router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single('avatar'), (req, res) => {
+router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single('avatar'), async (req, res) => {
   try {
     const memberId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM club_members WHERE id = ?').get(memberId);
+    const existing = await db.prepare('SELECT * FROM club_members WHERE id = ?').get(memberId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Member not found.' });
     }
@@ -250,7 +250,7 @@ router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single
     } = req.body;
 
     if (college_id && college_id.trim() !== existing.college_id) {
-      const duplicate = db.prepare('SELECT id FROM club_members WHERE college_id = ? AND id != ?').get(college_id.trim(), memberId);
+      const duplicate = await db.prepare('SELECT id FROM club_members WHERE college_id = ? AND id != ?').get(college_id.trim(), memberId);
       if (duplicate) {
         return res.status(400).json({ success: false, message: `College ID "${college_id}" already taken.` });
       }
@@ -258,7 +258,7 @@ router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single
 
     let profilePhoto = existing.profile_photo;
     if (req.file) {
-      profilePhoto = `/uploads/avatars/${req.file.filename}`;
+      profilePhoto = await saveUploadedFile(req.file, 'avatars');
     } else if (profile_photo !== undefined) {
       profilePhoto = profile_photo;
     } else if (profile_photo_url !== undefined) {
@@ -267,7 +267,7 @@ router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single
 
     const deptId = department_id !== undefined ? (department_id ? Number(department_id) : null) : existing.department_id;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE club_members SET
         full_name = COALESCE(?, full_name),
         college_id = COALESCE(?, college_id),
@@ -303,7 +303,7 @@ router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single
       memberId
     );
 
-    const updated = db.prepare(`
+    const updated = await db.prepare(`
       SELECT m.*, d.name as department_name 
       FROM club_members m
       LEFT JOIN departments d ON m.department_id = d.id
@@ -350,22 +350,25 @@ router.put('/:id', requireAuth, checkPermission('manage_members'), upload.single
 });
 
 // DELETE /api/members/:id (delete member)
-router.delete('/:id', requireAuth, checkPermission('manage_members'), (req, res) => {
+router.delete('/:id', requireAuth, checkPermission('manage_members'), async (req, res) => {
   try {
     const memberId = Number(req.params.id);
-    const existing = db.prepare('SELECT full_name, college_id FROM club_members WHERE id = ?').get(memberId);
+    const existing = await db.prepare('SELECT full_name, college_id FROM club_members WHERE id = ?').get(memberId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Member not found.' });
     }
 
-    // Unset department lead if this member was a department lead
-    db.prepare('UPDATE departments SET lead_member_id = NULL WHERE lead_member_id = ?').run(memberId);
+    // Unset department lead/co-lead if this member was assigned
+    await db.prepare('UPDATE departments SET lead_member_id = NULL WHERE lead_member_id = ?').run(memberId);
+    await db.prepare('UPDATE departments SET co_lead_member_id = NULL WHERE co_lead_member_id = ?').run(memberId);
+    await db.prepare('UPDATE departments SET co_lead_1_member_id = NULL WHERE co_lead_1_member_id = ?').run(memberId);
+    await db.prepare('UPDATE departments SET co_lead_2_member_id = NULL WHERE co_lead_2_member_id = ?').run(memberId);
 
     // Delete coordinator entries
-    db.prepare('DELETE FROM program_coordinators WHERE member_id = ?').run(memberId);
+    await db.prepare('DELETE FROM program_coordinators WHERE member_id = ?').run(memberId);
 
     // Delete member
-    db.prepare('DELETE FROM club_members WHERE id = ?').run(memberId);
+    await db.prepare('DELETE FROM club_members WHERE id = ?').run(memberId);
 
     logActivity(req, {
       department: 'Club Members',

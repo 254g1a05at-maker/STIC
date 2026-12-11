@@ -4,9 +4,9 @@ const { db } = require('../db');
 const { requireAuth } = require('../auth');
 
 // GET /api/coordinators (members with their coordinated programs list)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
-    const members = db.prepare(`
+    const members = await db.prepare(`
       SELECT 
         m.id,
         m.full_name,
@@ -40,13 +40,13 @@ router.get('/', requireAuth, (req, res) => {
       ORDER BY p.program_date DESC
     `);
 
-    const coordinatorsData = members.map(m => {
-      const programs = getPrograms.all(m.id);
+    const coordinatorsData = await Promise.all(members.map(async (m) => {
+      const programs = await getPrograms.all(m.id);
       return {
         ...m,
         programs
       };
-    });
+    }));
 
     return res.json({
       success: true,

@@ -4,8 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
-const { logActivity } = require('../activity');
-const { upload, uploadsBase } = require('../upload');
+const { logActivity, logAudit } = require('../activity');
+const { upload, uploadsBase, saveUploadedFile, saveBufferFile, removeStoredFile } = require('../upload');
 
 const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
@@ -47,8 +47,28 @@ function scanPlaceholdersFromFile(filePath, ext) {
 }
 
 // Helper: Resolve full disk path for uploaded custom template (checking templates, documents, or uploads base)
-function resolveTemplateDiskPath(template) {
+async function resolveTemplateDiskPath(template) {
   if (!template || !template.file_path) return null;
+
+  if (/^https?:\/\//i.test(template.file_path)) {
+    const filename = path.basename(new URL(template.file_path).pathname) || `tpl_${template.id || Date.now()}.${template.file_type || 'docx'}`;
+    const cacheDir = path.join(uploadsBase, 'templates');
+    if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+    const cachePath = path.join(cacheDir, filename);
+    if (fs.existsSync(cachePath)) return cachePath;
+    try {
+      const res = await fetch(template.file_path);
+      if (res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        fs.writeFileSync(cachePath, buf);
+        return cachePath;
+      }
+    } catch (e) {
+      console.error('[TEMPLATE CLOUD FETCH ERROR]', e.message);
+    }
+    return null;
+  }
+
   const rel = template.file_path.replace('/uploads/', '');
   const primaryPath = path.join(uploadsBase, rel);
   if (fs.existsSync(primaryPath)) return primaryPath;
@@ -152,9 +172,9 @@ function generateDocumentFromTemplate(filePath, ext, inputs = {}, freeformMatter
 // ==========================================
 
 // GET /api/documents/custom-templates
-router.get('/custom-templates', requireAuth, (req, res) => {
+router.get('/custom-templates', requireAuth, async (req, res) => {
   try {
-    const list = db.prepare('SELECT * FROM custom_templates ORDER BY id DESC').all();
+    const list = await db.prepare('SELECT * FROM custom_templates ORDER BY id DESC').all();
     const formatted = list.map(t => ({
       ...t,
       detected_placeholders: JSON.parse(t.detected_placeholders || '[]')
@@ -167,9 +187,9 @@ router.get('/custom-templates', requireAuth, (req, res) => {
 });
 
 // GET /api/documents/custom-templates/:id
-router.get('/custom-templates/:id', requireAuth, (req, res) => {
+router.get('/custom-templates/:id', requireAuth, async (req, res) => {
   try {
-    const template = db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(req.params.id);
+    const template = await db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(req.params.id);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Custom template not found.' });
     }
@@ -182,7 +202,7 @@ router.get('/custom-templates/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/documents/custom-templates/upload
-router.post('/custom-templates/upload', requireAuth, upload.single('file'), (req, res) => {
+router.post('/custom-templates/upload', requireAuth, upload.single('file'), async (req, res) => {
   try {
     const { name, description, category } = req.body;
     if (!req.file) {
@@ -198,11 +218,10 @@ router.post('/custom-templates/upload', requireAuth, upload.single('file'), (req
 
     const templateName = name && name.trim() ? name.trim() : path.basename(req.file.originalname, `.${ext}`).replace(/_/g, ' ');
     const fullDiskPath = req.file.path;
-    const relativePath = fullDiskPath.replace(uploadsBase, '').replace(/\\/g, '/');
-    const filePath = `/uploads${relativePath.startsWith('/') ? '' : '/'}${relativePath}`;
     const fileSize = req.file.size;
 
     const detectedPlaceholders = scanPlaceholdersFromFile(fullDiskPath, ext);
+    const filePath = await saveUploadedFile(req.file, 'templates', { keepLocal: true });
 
     const insert = db.prepare(`
       INSERT INTO custom_templates (
@@ -211,7 +230,7 @@ router.post('/custom-templates/upload', requireAuth, upload.single('file'), (req
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    const result = insert.run(
+    const result = await insert.run(
       templateName,
       ext,
       req.file.originalname,
@@ -223,7 +242,7 @@ router.post('/custom-templates/upload', requireAuth, upload.single('file'), (req
       req.user.username || 'admin'
     );
 
-    const created = db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(result.lastInsertRowid);
+    const created = await db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(result.lastInsertRowid);
     created.detected_placeholders = JSON.parse(created.detected_placeholders || '[]');
 
     logActivity(req, {
@@ -245,22 +264,17 @@ router.post('/custom-templates/upload', requireAuth, upload.single('file'), (req
 });
 
 // DELETE /api/documents/custom-templates/:id
-router.delete('/custom-templates/:id', requireAuth, (req, res) => {
+router.delete('/custom-templates/:id', requireAuth, async (req, res) => {
   try {
     const templateId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(templateId);
+    const existing = await db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(templateId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Custom template not found.' });
     }
 
-    if (existing.file_path && existing.file_path.startsWith('/uploads/')) {
-      const localFilePath = path.join(uploadsBase, existing.file_path.replace('/uploads/', ''));
-      if (fs.existsSync(localFilePath)) {
-        try { fs.unlinkSync(localFilePath); } catch (e) {}
-      }
-    }
+    await removeStoredFile(existing.file_path);
 
-    db.prepare('DELETE FROM custom_templates WHERE id = ?').run(templateId);
+    await db.prepare('DELETE FROM custom_templates WHERE id = ?').run(templateId);
 
     logActivity(req, {
       department: 'Content & Documentation',
@@ -277,21 +291,21 @@ router.delete('/custom-templates/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/documents/custom-templates/:id/detect-placeholders
-router.post('/custom-templates/:id/detect-placeholders', requireAuth, (req, res) => {
+router.post('/custom-templates/:id/detect-placeholders', requireAuth, async (req, res) => {
   try {
     const templateId = Number(req.params.id);
-    const template = db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(templateId);
+    const template = await db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(templateId);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Template not found.' });
     }
 
-    const fullDiskPath = resolveTemplateDiskPath(template);
+    const fullDiskPath = await resolveTemplateDiskPath(template);
     if (!fullDiskPath) {
       return res.status(404).json({ success: false, message: 'Template file not found on disk.' });
     }
 
     const detected = scanPlaceholdersFromFile(fullDiskPath, template.file_type);
-    db.prepare('UPDATE custom_templates SET detected_placeholders = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    await db.prepare('UPDATE custom_templates SET detected_placeholders = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run(JSON.stringify(detected), templateId);
 
     return res.json({
@@ -306,16 +320,16 @@ router.post('/custom-templates/:id/detect-placeholders', requireAuth, (req, res)
 });
 
 // POST /api/documents/custom-templates/:id/generate
-router.post('/custom-templates/:id/generate', requireAuth, (req, res) => {
+router.post('/custom-templates/:id/generate', requireAuth, async (req, res) => {
   try {
     const templateId = Number(req.params.id);
-    const template = db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(templateId);
+    const template = await db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(templateId);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Template not found.' });
     }
 
     const { inputs = {}, freeform_matter = '', title = '' } = req.body;
-    const fullDiskPath = resolveTemplateDiskPath(template);
+    const fullDiskPath = await resolveTemplateDiskPath(template);
 
     if (!fullDiskPath) {
       return res.status(404).json({ success: false, message: 'Original template file missing from server storage.' });
@@ -324,18 +338,10 @@ router.post('/custom-templates/:id/generate', requireAuth, (req, res) => {
     const generatedBuffer = generateDocumentFromTemplate(fullDiskPath, template.file_type, inputs, freeform_matter);
 
     const outputFilename = `STIC_Generated_${templateId}_${Date.now()}.${template.file_type}`;
-    const generatedDir = path.join(uploadsBase, 'generated');
-    if (!fs.existsSync(generatedDir)) {
-      fs.mkdirSync(generatedDir, { recursive: true });
-    }
-
-    const outputDiskPath = path.join(generatedDir, outputFilename);
-    fs.writeFileSync(outputDiskPath, generatedBuffer);
-
-    const generatedUrl = `/uploads/generated/${outputFilename}`;
+    const generatedUrl = await saveBufferFile(generatedBuffer, outputFilename, 'generated');
 
     const docTitle = title && title.trim() ? title.trim() : `${template.name} - ${inputs.EVENT_NAME || inputs.TITLE || 'Generated Output'}`;
-    const resultDoc = db.prepare(`
+    const resultDoc = await db.prepare(`
       INSERT INTO documents (
         title, description, file_url, file_name, file_size, file_type, category, uploaded_by
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -376,9 +382,9 @@ router.post('/custom-templates/:id/generate', requireAuth, (req, res) => {
 // ==========================================
 
 // GET /api/documents/templates (list all templates)
-router.get('/templates', requireAuth, (req, res) => {
+router.get('/templates', requireAuth, async (req, res) => {
   try {
-    const templates = db.prepare('SELECT * FROM document_templates ORDER BY id ASC').all();
+    const templates = await db.prepare('SELECT * FROM document_templates ORDER BY id ASC').all();
     return res.json({ success: true, count: templates.length, data: templates });
   } catch (err) {
     console.error('[TEMPLATES GET ERROR]', err);
@@ -387,9 +393,9 @@ router.get('/templates', requireAuth, (req, res) => {
 });
 
 // GET /api/documents/templates/:id (get single template)
-router.get('/templates/:id', requireAuth, (req, res) => {
+router.get('/templates/:id', requireAuth, async (req, res) => {
   try {
-    const template = db.prepare('SELECT * FROM document_templates WHERE id = ?').get(req.params.id);
+    const template = await db.prepare('SELECT * FROM document_templates WHERE id = ?').get(req.params.id);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Template not found.' });
     }
@@ -401,7 +407,7 @@ router.get('/templates/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/documents/templates (create reusable template)
-router.post('/templates', requireAuth, (req, res) => {
+router.post('/templates', requireAuth, async (req, res) => {
   try {
     const {
       name,
@@ -439,7 +445,7 @@ router.post('/templates', requireAuth, (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    const result = insert.run(
+    const result = await insert.run(
       name.trim(),
       type,
       design_layout,
@@ -462,7 +468,7 @@ router.post('/templates', requireAuth, (req, res) => {
       req.user.username || 'admin'
     );
 
-    const created = db.prepare('SELECT * FROM document_templates WHERE id = ?').get(result.lastInsertRowid);
+    const created = await db.prepare('SELECT * FROM document_templates WHERE id = ?').get(result.lastInsertRowid);
     logActivity(req, {
       department: 'Content & Documentation',
       action: 'Created',
@@ -478,10 +484,10 @@ router.post('/templates', requireAuth, (req, res) => {
 });
 
 // PUT /api/documents/templates/:id (edit template)
-router.put('/templates/:id', requireAuth, (req, res) => {
+router.put('/templates/:id', requireAuth, async (req, res) => {
   try {
     const templateId = req.params.id;
-    const existing = db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
+    const existing = await db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Template not found.' });
     }
@@ -533,7 +539,7 @@ router.put('/templates/:id', requireAuth, (req, res) => {
       WHERE id = ?
     `);
 
-    update.run(
+    await update.run(
       name !== undefined ? name.trim() : null,
       type !== undefined ? type : null,
       design_layout !== undefined ? design_layout : null,
@@ -556,7 +562,7 @@ router.put('/templates/:id', requireAuth, (req, res) => {
       templateId
     );
 
-    const updated = db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
+    const updated = await db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
 
     logActivity(req, {
       department: 'Content & Documentation',
@@ -574,15 +580,15 @@ router.put('/templates/:id', requireAuth, (req, res) => {
 });
 
 // DELETE /api/documents/templates/:id (delete template)
-router.delete('/templates/:id', requireAuth, (req, res) => {
+router.delete('/templates/:id', requireAuth, async (req, res) => {
   try {
     const templateId = req.params.id;
-    const existing = db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
+    const existing = await db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Template not found.' });
     }
 
-    db.prepare('DELETE FROM document_templates WHERE id = ?').run(templateId);
+    await db.prepare('DELETE FROM document_templates WHERE id = ?').run(templateId);
 
     logActivity(req, {
       department: 'Content & Documentation',
@@ -599,7 +605,7 @@ router.delete('/templates/:id', requireAuth, (req, res) => {
 });
 
 // GET /api/documents (list with filters)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { program_id, category, search, file_type } = req.query;
 
@@ -638,7 +644,7 @@ router.get('/', requireAuth, (req, res) => {
 
     query += ` ORDER BY d.id DESC`;
 
-    const docs = db.prepare(query).all(...params);
+    const docs = await db.prepare(query).all(...params);
     return res.json({ success: true, count: docs.length, data: docs });
   } catch (err) {
     console.error('[DOCUMENTS GET ERROR]', err);
@@ -647,7 +653,7 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // POST /api/documents (upload document file)
-router.post('/', requireAuth, upload.single('file'), (req, res) => {
+router.post('/', requireAuth, upload.single('file'), async (req, res) => {
   try {
     const { title, description, category, program_id } = req.body;
 
@@ -661,11 +667,11 @@ router.post('/', requireAuth, upload.single('file'), (req, res) => {
     let fileType = 'unknown';
 
     if (req.file) {
-      fileUrl = `/uploads/documents/${req.file.filename}`;
       fileName = req.file.originalname;
       fileSize = req.file.size;
       const ext = path.extname(req.file.originalname).replace('.', '').toLowerCase();
       fileType = ext;
+      fileUrl = await saveUploadedFile(req.file, 'documents');
     } else if (req.body.file_url) {
       fileUrl = req.body.file_url.trim();
       fileName = path.basename(fileUrl);
@@ -677,7 +683,7 @@ router.post('/', requireAuth, upload.single('file'), (req, res) => {
     const progId = program_id ? Number(program_id) : null;
     const cat = category || 'Report';
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO documents (
         program_id, title, description, file_url, file_name, 
         file_size, file_type, category, uploaded_by, is_demo
@@ -695,7 +701,7 @@ router.post('/', requireAuth, upload.single('file'), (req, res) => {
     );
 
     const docId = result.lastInsertRowid;
-    const created = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+    const created = await db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
 
     logActivity(req, {
       department: 'Content & Documentation',
@@ -716,17 +722,17 @@ router.post('/', requireAuth, upload.single('file'), (req, res) => {
 });
 
 // PUT /api/documents/:id (edit document metadata)
-router.put('/:id', requireAuth, (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const docId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+    const existing = await db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
     const { title, description, category, program_id } = req.body;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE documents SET
         title = COALESCE(?, title),
         description = ?,
@@ -741,7 +747,7 @@ router.put('/:id', requireAuth, (req, res) => {
       docId
     );
 
-    const updated = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+    const updated = await db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
 
     logActivity(req, {
       department: 'Content & Documentation',
@@ -759,22 +765,17 @@ router.put('/:id', requireAuth, (req, res) => {
 });
 
 // DELETE /api/documents/:id
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const docId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+    const existing = await db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    if (existing.file_url && existing.file_url.startsWith('/uploads/')) {
-      const localFilePath = path.join(uploadsBase, existing.file_url.replace('/uploads/', ''));
-      if (fs.existsSync(localFilePath)) {
-        try { fs.unlinkSync(localFilePath); } catch (e) { /* ignore */ }
-      }
-    }
+    await removeStoredFile(existing.file_url);
 
-    db.prepare('DELETE FROM documents WHERE id = ?').run(docId);
+    await db.prepare('DELETE FROM documents WHERE id = ?').run(docId);
 
     logActivity(req, {
       department: 'Content & Documentation',

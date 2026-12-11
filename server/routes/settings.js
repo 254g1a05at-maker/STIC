@@ -5,21 +5,21 @@ const fs = require('fs');
 const { db, clearDemoData, seedInitialDemoData } = require('../db');
 const { requireAuth, checkPermission } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload } = require('../upload');
+const { upload, saveUploadedFile } = require('../upload');
 
 // GET /api/settings (get all club settings)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
-    const rows = db.prepare('SELECT key, value FROM club_settings').all();
+    const rows = await db.prepare('SELECT key, value FROM club_settings').all();
     const settings = {};
     rows.forEach(r => { settings[r.key] = r.value; });
 
     // Count demo records
-    const demoMembers = db.prepare('SELECT COUNT(*) as count FROM club_members WHERE is_demo = 1').get().count;
-    const demoPrograms = db.prepare('SELECT COUNT(*) as count FROM programs WHERE is_demo = 1').get().count;
-    const demoTransactions = db.prepare('SELECT COUNT(*) as count FROM transactions WHERE is_demo = 1').get().count;
-    const demoPhotos = db.prepare('SELECT COUNT(*) as count FROM photos WHERE is_demo = 1').get().count;
-    const demoSponsors = db.prepare('SELECT COUNT(*) as count FROM sponsors WHERE is_demo = 1').get().count;
+    const demoMembers = (await db.prepare('SELECT COUNT(*) as count FROM club_members WHERE is_demo = 1').get()).count;
+    const demoPrograms = (await db.prepare('SELECT COUNT(*) as count FROM programs WHERE is_demo = 1').get()).count;
+    const demoTransactions = (await db.prepare('SELECT COUNT(*) as count FROM transactions WHERE is_demo = 1').get()).count;
+    const demoPhotos = (await db.prepare('SELECT COUNT(*) as count FROM photos WHERE is_demo = 1').get()).count;
+    const demoSponsors = (await db.prepare('SELECT COUNT(*) as count FROM sponsors WHERE is_demo = 1').get()).count;
 
     const totalDemoCount = demoMembers + demoPrograms + demoTransactions + demoPhotos + demoSponsors;
 
@@ -45,7 +45,7 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // PUT /api/settings (update club settings)
-router.put('/', requireAuth, upload.single('club_logo'), (req, res) => {
+router.put('/', requireAuth, upload.single('club_logo'), async (req, res) => {
   try {
     const updates = req.body;
     const updateStmt = db.prepare(`
@@ -55,7 +55,8 @@ router.put('/', requireAuth, upload.single('club_logo'), (req, res) => {
     `);
 
     if (req.file) {
-      updateStmt.run('club_logo_url', `/uploads/posters/${req.file.filename}`);
+      const logoUrl = await saveUploadedFile(req.file, 'posters');
+      await updateStmt.run('club_logo_url', logoUrl);
     }
 
     const allowedKeys = [
@@ -66,7 +67,7 @@ router.put('/', requireAuth, upload.single('club_logo'), (req, res) => {
 
     for (const key of allowedKeys) {
       if (updates[key] !== undefined) {
-        updateStmt.run(key, updates[key]);
+        await updateStmt.run(key, updates[key]);
       }
     }
 
@@ -77,7 +78,7 @@ router.put('/', requireAuth, upload.single('club_logo'), (req, res) => {
       new_value: updates
     });
 
-    const rows = db.prepare('SELECT key, value FROM club_settings').all();
+    const rows = await db.prepare('SELECT key, value FROM club_settings').all();
     const settings = {};
     rows.forEach(r => { settings[r.key] = r.value; });
 
@@ -93,10 +94,10 @@ router.put('/', requireAuth, upload.single('club_logo'), (req, res) => {
 });
 
 // GET /api/settings/permissions (retrieve STIC Website Handler configurable permissions)
-router.get('/permissions', requireAuth, (req, res) => {
+router.get('/permissions', requireAuth, async (req, res) => {
   try {
     const { getRolePermissions, PERMISSION_DEFINITIONS } = require('../auth');
-    const permissions = getRolePermissions('STIC Website Handler', db);
+    const permissions = await getRolePermissions('STIC Website Handler', db);
     return res.json({
       success: true,
       data: {
@@ -112,7 +113,7 @@ router.get('/permissions', requireAuth, (req, res) => {
 });
 
 // PUT /api/settings/permissions (update STIC Website Handler configurable permissions)
-router.put('/permissions', requireAuth, (req, res) => {
+router.put('/permissions', requireAuth, async (req, res) => {
   try {
     // Only leadership / representative accounts can update permissions
     if (req.user.role === 'STIC Website Handler') {
@@ -136,7 +137,7 @@ router.put('/permissions', requireAuth, (req, res) => {
       }
     });
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO role_permissions (role, permissions_json, updated_at)
       VALUES ('STIC Website Handler', ?, CURRENT_TIMESTAMP)
       ON CONFLICT(role) DO UPDATE SET permissions_json = excluded.permissions_json, updated_at = CURRENT_TIMESTAMP
@@ -164,17 +165,17 @@ router.put('/permissions', requireAuth, (req, res) => {
 });
 
 // POST /api/settings/gallery-dp
-router.post('/gallery-dp', requireAuth, upload.single('dp'), (req, res) => {
+router.post('/gallery-dp', requireAuth, upload.single('dp'), async (req, res) => {
   try {
     let dpUrl = req.body.dp_url || null;
     if (req.file) {
-      dpUrl = `/uploads/photos/${req.file.filename}`;
+      dpUrl = await saveUploadedFile(req.file, 'photos');
     }
     if (!dpUrl) {
       return res.status(400).json({ success: false, message: 'Please select or upload an image file.' });
     }
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO club_settings (key, value, updated_at)
       VALUES ('gallery_dp_url', ?, CURRENT_TIMESTAMP)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
@@ -195,9 +196,9 @@ router.post('/gallery-dp', requireAuth, upload.single('dp'), (req, res) => {
 });
 
 // DELETE /api/settings/gallery-dp
-router.delete('/gallery-dp', requireAuth, (req, res) => {
+router.delete('/gallery-dp', requireAuth, async (req, res) => {
   try {
-    db.prepare("DELETE FROM club_settings WHERE key = 'gallery_dp_url'").run();
+    await db.prepare("DELETE FROM club_settings WHERE key = 'gallery_dp_url'").run();
 
     logActivity(req, {
       department: 'Settings & Security',
@@ -213,17 +214,17 @@ router.delete('/gallery-dp', requireAuth, (req, res) => {
 });
 
 // POST /api/settings/video-dp
-router.post('/video-dp', requireAuth, upload.single('dp'), (req, res) => {
+router.post('/video-dp', requireAuth, upload.single('dp'), async (req, res) => {
   try {
     let dpUrl = req.body.dp_url || null;
     if (req.file) {
-      dpUrl = `/uploads/photos/${req.file.filename}`;
+      dpUrl = await saveUploadedFile(req.file, 'photos');
     }
     if (!dpUrl) {
       return res.status(400).json({ success: false, message: 'Please select or upload an image file.' });
     }
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO club_settings (key, value, updated_at)
       VALUES ('video_dp_url', ?, CURRENT_TIMESTAMP)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
@@ -244,9 +245,9 @@ router.post('/video-dp', requireAuth, upload.single('dp'), (req, res) => {
 });
 
 // DELETE /api/settings/video-dp
-router.delete('/video-dp', requireAuth, (req, res) => {
+router.delete('/video-dp', requireAuth, async (req, res) => {
   try {
-    db.prepare("DELETE FROM club_settings WHERE key = 'video_dp_url'").run();
+    await db.prepare("DELETE FROM club_settings WHERE key = 'video_dp_url'").run();
 
     logActivity(req, {
       department: 'Settings & Security',
@@ -262,9 +263,9 @@ router.delete('/video-dp', requireAuth, (req, res) => {
 });
 
 // POST /api/settings/clear-demo-data (delete all sample/demo records)
-router.post('/clear-demo-data', requireAuth, checkPermission('manage_system_security'), (req, res) => {
+router.post('/clear-demo-data', requireAuth, checkPermission('manage_system_security'), async (req, res) => {
   try {
-    const deletedCounts = clearDemoData();
+    const deletedCounts = await clearDemoData();
 
     logActivity(req, {
       department: 'Settings & Security',
@@ -285,9 +286,9 @@ router.post('/clear-demo-data', requireAuth, checkPermission('manage_system_secu
 });
 
 // POST /api/settings/reset-demo-data (re-seed demo records)
-router.post('/reset-demo-data', requireAuth, checkPermission('manage_system_security'), (req, res) => {
+router.post('/reset-demo-data', requireAuth, checkPermission('manage_system_security'), async (req, res) => {
   try {
-    seedInitialDemoData();
+    await seedInitialDemoData();
 
     logActivity(req, {
       department: 'Settings & Security',
@@ -306,21 +307,21 @@ router.post('/reset-demo-data', requireAuth, checkPermission('manage_system_secu
 });
 
 // GET /api/settings/backup (download full JSON backup of the system)
-router.get('/backup', requireAuth, checkPermission('manage_system_security'), (req, res) => {
+router.get('/backup', requireAuth, checkPermission('manage_system_security'), async (req, res) => {
   try {
-    const users = db.prepare('SELECT id, username, full_name, email, role, created_at FROM users').all();
-    const departments = db.prepare('SELECT * FROM departments').all();
-    const members = db.prepare('SELECT * FROM club_members').all();
-    const programs = db.prepare('SELECT * FROM programs').all();
-    const coordinators = db.prepare('SELECT * FROM program_coordinators').all();
-    const photos = db.prepare('SELECT * FROM photos').all();
-    const videos = db.prepare('SELECT * FROM videos').all();
-    const documents = db.prepare('SELECT * FROM documents').all();
-    const transactions = db.prepare('SELECT * FROM transactions').all();
-    const sponsors = db.prepare('SELECT * FROM sponsors').all();
-    const social = db.prepare('SELECT * FROM social_media_posts').all();
-    const settings = db.prepare('SELECT * FROM club_settings').all();
-    const auditLogs = db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 500').all();
+    const users = await db.prepare('SELECT id, username, full_name, email, role, created_at FROM users').all();
+    const departments = await db.prepare('SELECT * FROM departments').all();
+    const members = await db.prepare('SELECT * FROM club_members').all();
+    const programs = await db.prepare('SELECT * FROM programs').all();
+    const coordinators = await db.prepare('SELECT * FROM program_coordinators').all();
+    const photos = await db.prepare('SELECT * FROM photos').all();
+    const videos = await db.prepare('SELECT * FROM videos').all();
+    const documents = await db.prepare('SELECT * FROM documents').all();
+    const transactions = await db.prepare('SELECT * FROM transactions').all();
+    const sponsors = await db.prepare('SELECT * FROM sponsors').all();
+    const social = await db.prepare('SELECT * FROM social_media_posts').all();
+    const settings = await db.prepare('SELECT * FROM club_settings').all();
+    const auditLogs = await db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 500').all();
 
     const backupData = {
       app: 'STIC – Innovate. Sustain. Impact.',

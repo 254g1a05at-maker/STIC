@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { requireAuth } = require('../auth');
 
 // GET /api/search?q=query
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const q = req.query.q ? req.query.q.trim() : '';
     if (!q || q.length < 2) {
@@ -27,7 +27,7 @@ router.get('/', requireAuth, (req, res) => {
     const term = `%${q}%`;
 
     // 1. Members
-    const members = db.prepare(`
+    const members = await db.prepare(`
       SELECT m.id, m.full_name, m.college_id, m.email, m.position, m.year, m.branch, d.name as department_name
       FROM club_members m
       LEFT JOIN departments d ON m.department_id = d.id
@@ -36,7 +36,7 @@ router.get('/', requireAuth, (req, res) => {
     `).all(term, term, term, term, term, term);
 
     // 2. Programs
-    const programs = db.prepare(`
+    const programs = await db.prepare(`
       SELECT id, program_code, name, program_date, venue, program_type, status
       FROM programs
       WHERE name LIKE ? OR program_code LIKE ? OR venue LIKE ? OR description LIKE ?
@@ -44,7 +44,7 @@ router.get('/', requireAuth, (req, res) => {
     `).all(term, term, term, term);
 
     // 3. Documents
-    const documents = db.prepare(`
+    const documents = await db.prepare(`
       SELECT d.id, d.title, d.category, d.file_name, d.file_url, d.program_id, p.name as program_name
       FROM documents d
       LEFT JOIN programs p ON d.program_id = p.id
@@ -53,7 +53,7 @@ router.get('/', requireAuth, (req, res) => {
     `).all(term, term, term, term);
 
     // 4. Photos
-    const photos = db.prepare(`
+    const photos = await db.prepare(`
       SELECT ph.id, ph.caption, ph.photo_url, ph.program_id, p.name as program_name
       FROM photos ph
       LEFT JOIN programs p ON ph.program_id = p.id
@@ -62,7 +62,7 @@ router.get('/', requireAuth, (req, res) => {
     `).all(term);
 
     // 5. Videos
-    const videos = db.prepare(`
+    const videos = await db.prepare(`
       SELECT v.id, v.title, v.description, v.video_url, v.video_type, v.program_id, p.name as program_name
       FROM videos v
       LEFT JOIN programs p ON v.program_id = p.id
@@ -71,7 +71,7 @@ router.get('/', requireAuth, (req, res) => {
     `).all(term, term);
 
     // 6. Transactions
-    const transactions = db.prepare(`
+    const transactions = await db.prepare(`
       SELECT t.id, t.transaction_code, t.type, t.amount, t.category, t.description, t.date, p.name as program_name
       FROM transactions t
       LEFT JOIN programs p ON t.program_id = p.id
@@ -80,7 +80,7 @@ router.get('/', requireAuth, (req, res) => {
     `).all(term, term, term, term);
 
     // 7. Sponsors
-    const sponsors = db.prepare(`
+    const sponsors = await db.prepare(`
       SELECT s.id, s.sponsor_name, s.contact_person, s.amount, s.sponsorship_type, p.name as program_name
       FROM sponsors s
       LEFT JOIN programs p ON s.program_id = p.id

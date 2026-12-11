@@ -5,10 +5,10 @@ const path = require('path');
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload, uploadsBase } = require('../upload');
+const { upload, saveUploadedFile, removeStoredFile } = require('../upload');
 
 // GET /api/photos (list photos, optional program_id or program_code filter)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { program_id, program_code } = req.query;
     let query = `
@@ -29,7 +29,7 @@ router.get('/', requireAuth, (req, res) => {
     }
 
     query += ` ORDER BY p.id DESC`;
-    const photos = db.prepare(query).all(...params);
+    const photos = await db.prepare(query).all(...params);
     return res.json({ success: true, count: photos.length, data: photos });
   } catch (err) {
     console.error('[PHOTOS GET ERROR]', err);
@@ -38,20 +38,20 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // POST /api/photos (upload photo or provide URL)
-router.post('/', requireAuth, upload.array('photo', 10), (req, res) => {
+router.post('/', requireAuth, upload.array('photo', 10), async (req, res) => {
   try {
     const { program_id, program_code, caption, photo_url } = req.body;
     let progId = program_id ? Number(program_id) : null;
 
     // Resolve program ID via program_code fallback if needed
     if (progId) {
-      const exists = db.prepare('SELECT id FROM programs WHERE id = ?').get(progId);
+      const exists = await db.prepare('SELECT id FROM programs WHERE id = ?').get(progId);
       if (!exists && program_code) {
-        const byCode = db.prepare('SELECT id FROM programs WHERE program_code = ?').get(program_code.trim());
+        const byCode = await db.prepare('SELECT id FROM programs WHERE program_code = ?').get(program_code.trim());
         if (byCode) progId = byCode.id;
       }
     } else if (program_code && program_code.trim()) {
-      const byCode = db.prepare('SELECT id FROM programs WHERE program_code = ?').get(program_code.trim());
+      const byCode = await db.prepare('SELECT id FROM programs WHERE program_code = ?').get(program_code.trim());
       if (byCode) progId = byCode.id;
     }
 
@@ -64,8 +64,8 @@ router.post('/', requireAuth, upload.array('photo', 10), (req, res) => {
     // Handle uploaded files
     if (req.files && req.files.length > 0) {
       for (const file of req.files) {
-        const fileUrl = `/uploads/photos/${file.filename}`;
-        const result = insertStmt.run(
+        const fileUrl = await saveUploadedFile(file, 'photos');
+        const result = await insertStmt.run(
           progId,
           caption ? caption.trim() : file.originalname,
           fileUrl,
@@ -80,7 +80,7 @@ router.post('/', requireAuth, upload.array('photo', 10), (req, res) => {
       }
     } else if (photo_url && photo_url.trim()) {
       // Or external photo URL
-      const result = insertStmt.run(
+      const result = await insertStmt.run(
         progId,
         caption ? caption.trim() : 'Program Photograph',
         photo_url.trim(),
@@ -115,17 +115,17 @@ router.post('/', requireAuth, upload.array('photo', 10), (req, res) => {
 });
 
 // PUT /api/photos/:id (edit caption)
-router.put('/:id', requireAuth, (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const photoId = Number(req.params.id);
     const { caption, program_id } = req.body;
 
-    const existing = db.prepare('SELECT * FROM photos WHERE id = ?').get(photoId);
+    const existing = await db.prepare('SELECT * FROM photos WHERE id = ?').get(photoId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Photo not found.' });
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE photos SET
         caption = COALESCE(?, caption),
         program_id = COALESCE(?, program_id)
@@ -136,7 +136,7 @@ router.put('/:id', requireAuth, (req, res) => {
       photoId
     );
 
-    const updated = db.prepare('SELECT * FROM photos WHERE id = ?').get(photoId);
+    const updated = await db.prepare('SELECT * FROM photos WHERE id = ?').get(photoId);
 
     logActivity(req, {
       department: 'Photos Gallery',
@@ -154,23 +154,17 @@ router.put('/:id', requireAuth, (req, res) => {
 });
 
 // DELETE /api/photos/:id
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const photoId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM photos WHERE id = ?').get(photoId);
+    const existing = await db.prepare('SELECT * FROM photos WHERE id = ?').get(photoId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Photo not found.' });
     }
 
-    // Try to remove local file if in /uploads/
-    if (existing.photo_url && existing.photo_url.startsWith('/uploads/')) {
-      const localFilePath = path.join(uploadsBase, existing.photo_url.replace('/uploads/', ''));
-      if (fs.existsSync(localFilePath)) {
-        try { fs.unlinkSync(localFilePath); } catch (e) { /* ignore */ }
-      }
-    }
+    await removeStoredFile(existing.photo_url);
 
-    db.prepare('DELETE FROM photos WHERE id = ?').run(photoId);
+    await db.prepare('DELETE FROM photos WHERE id = ?').run(photoId);
 
     logActivity(req, {
       department: 'Photos Gallery',

@@ -9,7 +9,7 @@ const {
   requireAuth,
   getRolePermissions
 } = require('../auth');
-const { upload } = require('../upload');
+const { upload, saveUploadedFile } = require('../upload');
 const { logActivity, logAudit } = require('../activity');
 
 // GET /api/auth/roles (Return the exact 8 official roles and their metadata)
@@ -30,7 +30,7 @@ router.get('/roles', (req, res) => {
 // The member selects their role from dropdown and enters their personal password.
 // The selected role and password are checked together.
 // Selecting one role with another role's password will fail.
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const { role, username, password } = req.body;
   const targetRole = (role || username || '').trim();
 
@@ -49,7 +49,7 @@ router.post('/login', (req, res) => {
   }
 
   // Look up user specifically by role or username
-  const user = db.prepare('SELECT * FROM users WHERE role = ? OR username = ?').get(targetRole, targetRole);
+  const user = await db.prepare('SELECT * FROM users WHERE role = ? OR username = ?').get(targetRole, targetRole);
 
   if (!user) {
     return res.status(401).json({
@@ -67,7 +67,7 @@ router.post('/login', (req, res) => {
     });
   }
 
-  const permissions = getRolePermissions(user.role, db);
+  const permissions = await getRolePermissions(user.role, db);
   const token = generateToken(user);
   logAudit(user.id, 'LOGIN', 'user', user.id, `Role [${user.role}] logged in successfully.`);
 
@@ -92,13 +92,13 @@ router.post('/login', (req, res) => {
 });
 
 // GET /api/auth/me
-router.get('/me', requireAuth, (req, res) => {
-  const user = db.prepare('SELECT id, username, full_name, email, role, avatar_url, created_at FROM users WHERE id = ?').get(req.user.id);
+router.get('/me', requireAuth, async (req, res) => {
+  const user = await db.prepare('SELECT id, username, full_name, email, role, avatar_url, created_at FROM users WHERE id = ?').get(req.user.id);
   if (!user) {
     return res.status(404).json({ success: false, message: 'User not found.' });
   }
 
-  const permissions = getRolePermissions(user.role, db);
+  const permissions = await getRolePermissions(user.role, db);
   const isWebsiteHandler = user.role === 'STIC Website Handler';
 
   return res.json({
@@ -114,14 +114,14 @@ router.get('/me', requireAuth, (req, res) => {
 });
 
 // POST /api/auth/change-credentials
-router.post('/change-credentials', requireAuth, (req, res) => {
+router.post('/change-credentials', requireAuth, async (req, res) => {
   const { currentPassword, newUsername, newPassword, newEmail, newFullName } = req.body;
 
   if (!currentPassword) {
     return res.status(400).json({ success: false, message: 'Current password is required to make security changes.' });
   }
 
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!user) {
     return res.status(404).json({ success: false, message: 'User not found.' });
   }
@@ -136,7 +136,7 @@ router.post('/change-credentials', requireAuth, (req, res) => {
   let updatedEmail = newEmail && newEmail.trim() ? newEmail.trim() : user.email;
 
   if (newUsername && newUsername.trim() !== user.username) {
-    const existing = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(newUsername.trim(), user.id);
+    const existing = await db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(newUsername.trim(), user.id);
     if (existing) {
       return res.status(400).json({ success: false, message: 'That username is already taken by another account.' });
     }
@@ -152,7 +152,7 @@ router.post('/change-credentials', requireAuth, (req, res) => {
 
   let updatedAvatarUrl = req.body.avatar_url !== undefined ? req.body.avatar_url : user.avatar_url;
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE users 
     SET username = ?, full_name = ?, email = ?, password_hash = ?, avatar_url = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
@@ -166,7 +166,7 @@ router.post('/change-credentials', requireAuth, (req, res) => {
     new_value: { username: updatedUsername, full_name: updatedFullName, email: updatedEmail }
   });
 
-  const permissions = getRolePermissions(user.role, db);
+  const permissions = await getRolePermissions(user.role, db);
   const isWebsiteHandler = user.role === 'STIC Website Handler';
 
   const updatedUser = {
@@ -192,9 +192,9 @@ router.post('/change-credentials', requireAuth, (req, res) => {
 
 // POST /api/auth/profile-photo
 // Allows ANY logged-in user / role to upload and set their personal Display Picture (DP)
-router.post('/profile-photo', requireAuth, upload.single('avatar'), (req, res) => {
+router.post('/profile-photo', requireAuth, upload.single('avatar'), async (req, res) => {
   try {
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User account not found.' });
     }
@@ -202,20 +202,20 @@ router.post('/profile-photo', requireAuth, upload.single('avatar'), (req, res) =
     let newAvatarUrl = user.avatar_url;
 
     if (req.file) {
-      newAvatarUrl = `/uploads/avatars/${req.file.filename}`;
+      newAvatarUrl = await saveUploadedFile(req.file, 'avatars');
     } else if (req.body.avatar_url !== undefined) {
       newAvatarUrl = req.body.avatar_url.trim() || null;
     } else if (req.body.remove === 'true' || req.body.remove === true) {
       newAvatarUrl = null;
     }
 
-    db.prepare('UPDATE users SET avatar_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    await db.prepare('UPDATE users SET avatar_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run(newAvatarUrl, user.id);
 
     // If there is a matching leadership position in club_members, also synchronize their member DP
     if (user.role) {
       try {
-        db.prepare('UPDATE club_members SET profile_photo = ?, updated_at = CURRENT_TIMESTAMP WHERE position = ?')
+        await db.prepare('UPDATE club_members SET profile_photo = ?, updated_at = CURRENT_TIMESTAMP WHERE position = ?')
           .run(newAvatarUrl, user.role);
       } catch (err) {}
     }
@@ -230,7 +230,7 @@ router.post('/profile-photo', requireAuth, upload.single('avatar'), (req, res) =
 
     logAudit(user.id, 'UPDATE_DP', 'user', user.id, `Updated display picture (DP) for role ${user.role}`);
 
-    const permissions = getRolePermissions(user.role, db);
+    const permissions = await getRolePermissions(user.role, db);
     const isWebsiteHandler = user.role === 'STIC Website Handler';
 
     const updatedUser = {

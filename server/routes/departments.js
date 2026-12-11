@@ -5,9 +5,9 @@ const { requireAuth } = require('../auth');
 const { logActivity } = require('../activity');
 
 // GET /api/departments (all departments with lead & 2 co-leads details & member count)
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
-    const departments = db.prepare(`
+    const departments = await db.prepare(`
       SELECT 
         d.*,
         m.full_name as lead_name,
@@ -46,10 +46,10 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // GET /api/departments/:id (single department with lead, 2 co-leads & all its members)
-router.get('/:id', requireAuth, (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   try {
     const deptId = Number(req.params.id);
-    const department = db.prepare(`
+    const department = await db.prepare(`
       SELECT 
         d.*,
         m.full_name as lead_name,
@@ -83,7 +83,7 @@ router.get('/:id', requireAuth, (req, res) => {
       return res.status(404).json({ success: false, message: 'Department not found.' });
     }
 
-    const members = db.prepare(`
+    const members = await db.prepare(`
       SELECT * FROM club_members
       WHERE department_id = ?
       ORDER BY full_name ASC
@@ -104,7 +104,7 @@ router.get('/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/departments (create new department)
-router.post('/', requireAuth, (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   try {
     const { name, description, lead_member_id, co_lead_member_id, icon } = req.body;
     if (!name || !name.trim()) {
@@ -112,12 +112,12 @@ router.post('/', requireAuth, (req, res) => {
     }
 
     const trimmedName = name.trim();
-    const existing = db.prepare('SELECT id FROM departments WHERE name = ?').get(trimmedName);
+    const existing = await db.prepare('SELECT id FROM departments WHERE name = ?').get(trimmedName);
     if (existing) {
       return res.status(400).json({ success: false, message: 'A department with this name already exists.' });
     }
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO departments (name, description, lead_member_id, co_lead_member_id, icon, is_demo)
       VALUES (?, ?, ?, ?, ?, 0)
     `).run(
@@ -130,13 +130,13 @@ router.post('/', requireAuth, (req, res) => {
 
     const deptId = result.lastInsertRowid;
     if (lead_member_id) {
-      db.prepare('UPDATE club_members SET department_id = ? WHERE id = ?').run(deptId, Number(lead_member_id));
+      await db.prepare('UPDATE club_members SET department_id = ? WHERE id = ?').run(deptId, Number(lead_member_id));
     }
     if (co_lead_member_id) {
-      db.prepare('UPDATE club_members SET department_id = ? WHERE id = ?').run(deptId, Number(co_lead_member_id));
+      await db.prepare('UPDATE club_members SET department_id = ? WHERE id = ?').run(deptId, Number(co_lead_member_id));
     }
 
-    const created = db.prepare(`
+    const created = await db.prepare(`
       SELECT 
         d.*,
         m.full_name as lead_name,
@@ -175,10 +175,10 @@ router.post('/', requireAuth, (req, res) => {
 });
 
 // PUT /api/departments/:id (update name, description, lead, 2 co-leads, icon)
-router.put('/:id', requireAuth, (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const deptId = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM departments WHERE id = ?').get(deptId);
+    const existing = await db.prepare('SELECT * FROM departments WHERE id = ?').get(deptId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Department not found.' });
     }
@@ -189,11 +189,11 @@ router.put('/:id', requireAuth, (req, res) => {
     if (lead_member_id !== undefined) {
       if (lead_member_id !== null && lead_member_id !== '') {
         leadId = Number(lead_member_id);
-        const leadMember = db.prepare('SELECT id FROM club_members WHERE id = ?').get(leadId);
+        const leadMember = await db.prepare('SELECT id FROM club_members WHERE id = ?').get(leadId);
         if (!leadMember) {
           return res.status(400).json({ success: false, message: 'Selected lead member does not exist.' });
         }
-        db.prepare('UPDATE club_members SET department_id = ?, position = ? WHERE id = ?').run(
+        await db.prepare('UPDATE club_members SET department_id = ?, position = ? WHERE id = ?').run(
           deptId,
           `${(name || existing.name).trim()} Lead`,
           leadId
@@ -209,11 +209,11 @@ router.put('/:id', requireAuth, (req, res) => {
     if (rawCoLead1 !== undefined) {
       if (rawCoLead1 !== null && rawCoLead1 !== '') {
         coLead1Id = Number(rawCoLead1);
-        const m1 = db.prepare('SELECT id FROM club_members WHERE id = ?').get(coLead1Id);
+        const m1 = await db.prepare('SELECT id FROM club_members WHERE id = ?').get(coLead1Id);
         if (!m1) {
           return res.status(400).json({ success: false, message: 'Selected Co-Lead 1 member does not exist.' });
         }
-        db.prepare('UPDATE club_members SET department_id = ?, position = ? WHERE id = ?').run(
+        await db.prepare('UPDATE club_members SET department_id = ?, position = ? WHERE id = ?').run(
           deptId,
           `${(name || existing.name).trim()} Co-Lead 1`,
           coLead1Id
@@ -228,11 +228,11 @@ router.put('/:id', requireAuth, (req, res) => {
     if (co_lead_2_member_id !== undefined) {
       if (co_lead_2_member_id !== null && co_lead_2_member_id !== '') {
         coLead2Id = Number(co_lead_2_member_id);
-        const m2 = db.prepare('SELECT id FROM club_members WHERE id = ?').get(coLead2Id);
+        const m2 = await db.prepare('SELECT id FROM club_members WHERE id = ?').get(coLead2Id);
         if (!m2) {
           return res.status(400).json({ success: false, message: 'Selected Co-Lead 2 member does not exist.' });
         }
-        db.prepare('UPDATE club_members SET department_id = ?, position = ? WHERE id = ?').run(
+        await db.prepare('UPDATE club_members SET department_id = ?, position = ? WHERE id = ?').run(
           deptId,
           `${(name || existing.name).trim()} Co-Lead 2`,
           coLead2Id
@@ -242,7 +242,7 @@ router.put('/:id', requireAuth, (req, res) => {
       }
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE departments SET
         name = COALESCE(?, name),
         description = COALESCE(?, description),
@@ -264,7 +264,7 @@ router.put('/:id', requireAuth, (req, res) => {
       deptId
     );
 
-    const updated = db.prepare(`
+    const updated = await db.prepare(`
       SELECT 
         d.*,
         m.full_name as lead_name,
@@ -315,7 +315,7 @@ router.put('/:id', requireAuth, (req, res) => {
 });
 
 // POST /api/departments/:id/members (assign member to department)
-router.post('/:id/members', requireAuth, (req, res) => {
+router.post('/:id/members', requireAuth, async (req, res) => {
   try {
     const deptId = Number(req.params.id);
     const { member_id } = req.body;
@@ -324,12 +324,12 @@ router.post('/:id/members', requireAuth, (req, res) => {
       return res.status(400).json({ success: false, message: 'Member ID is required.' });
     }
 
-    const member = db.prepare('SELECT * FROM club_members WHERE id = ?').get(Number(member_id));
+    const member = await db.prepare('SELECT * FROM club_members WHERE id = ?').get(Number(member_id));
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found.' });
     }
 
-    db.prepare('UPDATE club_members SET department_id = ? WHERE id = ?').run(deptId, Number(member_id));
+    await db.prepare('UPDATE club_members SET department_id = ? WHERE id = ?').run(deptId, Number(member_id));
 
     logActivity(req, {
       department: 'Departments & Teams',
@@ -349,24 +349,24 @@ router.post('/:id/members', requireAuth, (req, res) => {
 });
 
 // DELETE /api/departments/:id/members/:memberId (remove member from department)
-router.delete('/:id/members/:memberId', requireAuth, (req, res) => {
+router.delete('/:id/members/:memberId', requireAuth, async (req, res) => {
   try {
     const deptId = Number(req.params.id);
     const memberId = Number(req.params.memberId);
 
-    const member = db.prepare('SELECT * FROM club_members WHERE id = ? AND department_id = ?').get(memberId, deptId);
+    const member = await db.prepare('SELECT * FROM club_members WHERE id = ? AND department_id = ?').get(memberId, deptId);
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found in this department.' });
     }
 
     // If this member was the department lead, unset lead
-    db.prepare('UPDATE departments SET lead_member_id = NULL WHERE id = ? AND lead_member_id = ?').run(deptId, memberId);
+    await db.prepare('UPDATE departments SET lead_member_id = NULL WHERE id = ? AND lead_member_id = ?').run(deptId, memberId);
 
     // If this member was the department co-lead, unset co-lead
-    db.prepare('UPDATE departments SET co_lead_member_id = NULL WHERE id = ? AND co_lead_member_id = ?').run(deptId, memberId);
+    await db.prepare('UPDATE departments SET co_lead_member_id = NULL WHERE id = ? AND co_lead_member_id = ?').run(deptId, memberId);
 
     // Unassign department
-    db.prepare('UPDATE club_members SET department_id = NULL WHERE id = ?').run(memberId);
+    await db.prepare('UPDATE club_members SET department_id = NULL WHERE id = ?').run(memberId);
 
     logActivity(req, {
       department: 'Departments & Teams',

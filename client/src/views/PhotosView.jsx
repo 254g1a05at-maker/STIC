@@ -244,32 +244,36 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
 
       {/* Clean Cover Photo Banner (only shown if set, no extra DP section) */}
       {coverPhoto && (
-        <div
-          style={{
-            position: 'relative',
-            height: '200px',
-            borderRadius: 'var(--radius-xl)',
-            overflow: 'hidden',
-            border: '1px solid var(--border-subtle)',
-            background: '#090d16',
-            marginBottom: '26px'
-          }}
-        >
-          <img
-            src={coverPhoto}
-            alt="Gallery Cover"
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-          />
+        <div style={{ marginBottom: '26px' }}>
           <div
             style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 55%)',
+              borderRadius: 'var(--radius-xl)',
+              overflow: 'hidden',
+              border: '1px solid var(--border-subtle)',
+              background: '#090d16'
+            }}
+          >
+            <img
+              src={coverPhoto}
+              alt="Gallery Cover"
+              style={{
+                width: '100%',
+                minHeight: '300px',
+                maxHeight: '520px',
+                objectFit: 'cover',
+                objectPosition: 'center',
+                display: 'block'
+              }}
+            />
+          </div>
+          <div
+            className="no-print"
+            style={{
               display: 'flex',
-              alignItems: 'flex-end',
               justifyContent: 'flex-end',
-              padding: '14px',
-              gap: '8px'
+              alignItems: 'center',
+              gap: '8px',
+              marginTop: '10px'
             }}
           >
             <button

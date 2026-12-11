@@ -1,19 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Video,
   Plus,
   Play,
-  ExternalLink,
   Trash2,
-  Calendar,
   X,
   Upload,
-  Camera,
-  CheckCircle2,
   Sparkles,
   Maximize2,
-  Download,
-  Film
+  Download
 } from 'lucide-react';
 import { api } from '../api';
 import ClubAnimationStudio from '../components/ClubAnimationStudio';
@@ -22,19 +17,16 @@ export default function VideosView({ showToast, allPrograms }) {
   const [videos, setVideos] = useState([]);
   const [selectedProgram, setSelectedProgram] = useState('');
   const [loading, setLoading] = useState(true);
+  const [uploadingDirect, setUploadingDirect] = useState(false);
 
   // Animation Studio State
   const [isStudioModalOpen, setIsStudioModalOpen] = useState(false);
   const [showStudioInline, setShowStudioInline] = useState(true);
 
-  // Video Archive DP State
-  const [videoDp, setVideoDp] = useState('');
-  const [isDpModalOpen, setIsDpModalOpen] = useState(false);
-  const [dpFile, setDpFile] = useState(null);
-  const [customDpUrl, setCustomDpUrl] = useState('');
-  const [dpUploading, setDpUploading] = useState(false);
+  // Hidden file input for direct one-click video file upload
+  const directVideoInputRef = useRef(null);
 
-  // Add Video Modal State
+  // Add Video Modal State (for links or custom title/description)
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -44,7 +36,6 @@ export default function VideosView({ showToast, allPrograms }) {
 
   useEffect(() => {
     fetchVideos();
-    fetchVideoDp();
   }, [selectedProgram]);
 
   const fetchVideos = async () => {
@@ -61,56 +52,27 @@ export default function VideosView({ showToast, allPrograms }) {
     }
   };
 
-  const fetchVideoDp = async () => {
-    try {
-      const res = await api.getSettings();
-      const settings = res.data?.settings || {};
-      setVideoDp(settings.video_dp_url || '');
-    } catch (err) {
-      // Background settings fetch
-    }
-  };
-
-  // Upload / Change Video Archive DP Submit
-  const handleSaveVideoDp = async (e) => {
-    e.preventDefault();
-    if (!dpFile && !customDpUrl.trim()) {
-      showToast('error', 'Selection Required', 'Please select an image file to upload or enter an image URL.');
-      return;
-    }
+  // Direct video file upload straight from Archived Videos section
+  const handleDirectVideoSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
     try {
-      setDpUploading(true);
-      let res;
-      if (dpFile) {
-        const formData = new FormData();
-        formData.append('dp', dpFile);
-        res = await api.setVideoDp(formData);
-      } else {
-        res = await api.setVideoDp({ dp_url: customDpUrl.trim() });
-      }
+      setUploadingDirect(true);
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Club Video Recording';
+      const data = new FormData();
+      data.append('title', cleanTitle);
+      if (selectedProgram) data.append('program_id', selectedProgram);
+      data.append('video', file);
 
-      setVideoDp(res.video_dp_url);
-      showToast('success', 'Video Archive DP Updated!', 'Your Video Archive visual identity image has been saved.');
-      setIsDpModalOpen(false);
-      setDpFile(null);
-      setCustomDpUrl('');
+      await api.createVideo(data);
+      showToast('success', 'Video Uploaded', `"${cleanTitle}" added to video archives.`);
+      fetchVideos();
     } catch (err) {
-      showToast('error', 'DP Update Failed', err.message);
+      showToast('error', 'Video Upload Failed', err.message);
     } finally {
-      setDpUploading(false);
-    }
-  };
-
-  // Remove Video Archive DP
-  const handleRemoveVideoDp = async () => {
-    if (!window.confirm('Are you sure you want to remove the Video Archive DP?')) return;
-    try {
-      await api.removeVideoDp();
-      setVideoDp('');
-      showToast('success', 'Video Archive DP Removed', 'The Video Archive DP has been cleared.');
-    } catch (err) {
-      showToast('error', 'Remove Failed', err.message);
+      e.target.value = '';
+      setUploadingDirect(false);
     }
   };
 
@@ -166,6 +128,15 @@ export default function VideosView({ showToast, allPrograms }) {
 
   return (
     <div className="page-container">
+      {/* Hidden Direct Video File Input */}
+      <input
+        ref={directVideoInputRef}
+        type="file"
+        accept="video/*"
+        style={{ display: 'none' }}
+        onChange={handleDirectVideoSelected}
+      />
+
       {/* Top Header */}
       <div className="page-header-row no-print" style={{ alignItems: 'center' }}>
         <div className="page-title-wrap">
@@ -192,20 +163,24 @@ export default function VideosView({ showToast, allPrograms }) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button className="btn btn-outline" onClick={() => setIsStudioModalOpen(true)}>
             <Sparkles size={16} /> Open Animation Studio
           </button>
-          <button className="btn btn-primary" onClick={() => setIsAddOpen(true)}>
-            <Plus size={16} /> + Add Video
+          <button
+            className="btn btn-outline"
+            onClick={() => {
+              setProgramId(selectedProgram || '');
+              setIsAddOpen(true);
+            }}
+          >
+            <Plus size={16} /> Add Video Link
           </button>
         </div>
       </div>
 
-      {/* ============================================================ */}
-      {/* FEATURED: OFFICIAL STIC CLUB BRAND ANIMATION                 */}
-      {/* ============================================================ */}
-      <div style={{ marginBottom: '32px' }}>
+      {/* FEATURED: OFFICIAL STIC CLUB BRAND ANIMATION */}
+      <div style={{ marginBottom: '28px' }}>
         <div
           style={{
             background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(56, 189, 248, 0.05) 50%, rgba(249, 115, 22, 0.06) 100%)',
@@ -232,7 +207,7 @@ export default function VideosView({ showToast, allPrograms }) {
                 Official STIC Club Brand Animation & Motion Graphics
               </h2>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', margin: 0 }}>
-                CSE Department · Srinivasa Ramanujan Institute of Technology · "Innovate with Purpose. Sustain with Vision. Impact the Future."
+                CSE Department · Srinivasa Ramanujan Institute of Technology · &ldquo;Innovate with Purpose. Sustain with Vision. Impact the Future.&rdquo;
               </p>
             </div>
 
@@ -268,150 +243,37 @@ export default function VideosView({ showToast, allPrograms }) {
         </div>
       </div>
 
-      {/* ============================================================ */}
-      {/* 1. DEDICATED SECTION: VIDEO ARCHIVE DP                       */}
-      {/* ============================================================ */}
-      <div style={{ marginBottom: '32px' }}>
-        <div
-          style={{
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-highlight)',
-            borderRadius: 'var(--radius-xl)',
-            padding: '24px',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.2)'
-          }}
-        >
-          {/* Section Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="badge badge-info">Video Identity</span>
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
-                  Video Archive DP
-                </h2>
-              </div>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '4px 0 0 0' }}>
-                Dedicated profile/cover image for the Video Archives. Independent of the Photo Gallery DP.
-              </p>
-            </div>
-
-            {/* DP Action Buttons: Upload DP / Change DP, Remove DP */}
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button className="btn btn-primary btn-sm" onClick={() => setIsDpModalOpen(true)}>
-                <Upload size={14} />
-                <span>{videoDp ? 'Change DP' : 'Upload DP'}</span>
-              </button>
-
-              {videoDp && (
-                <button className="btn btn-outline btn-sm" onClick={handleRemoveVideoDp} style={{ color: 'var(--danger)' }}>
-                  <Trash2 size={14} />
-                  <span>Remove DP</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Display Banner / Card */}
-          {videoDp ? (
-            <div
-              style={{
-                position: 'relative',
-                height: '200px',
-                borderRadius: 'var(--radius-lg)',
-                overflow: 'hidden',
-                border: '1px solid var(--border-subtle)',
-                background: '#090d16'
-              }}
-            >
-              <img
-                src={videoDp}
-                alt="Video Archive DP"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)',
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  padding: '20px'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  <div
-                    style={{
-                      width: '110px',
-                      height: '110px',
-                      minWidth: '110px',
-                      minHeight: '110px',
-                      aspectRatio: '1 / 1',
-                      borderRadius: '50%',
-                      border: '4px solid #38bdf8',
-                      overflow: 'hidden',
-                      background: '#000',
-                      boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
-                      flexShrink: 0
-                    }}
-                  >
-                    <img src={videoDp} alt="Video Archive Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
-                  </div>
-                  <div>
-                    <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '1.15rem' }}>
-                      STIC Video Archives DP
-                    </div>
-                    <div style={{ color: '#38bdf8', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <CheckCircle2 size={13} /> Active Video Archive Identity
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              style={{
-                padding: '36px 20px',
-                textAlign: 'center',
-                background: 'var(--bg-main)',
-                border: '2px dashed var(--border-subtle)',
-                borderRadius: 'var(--radius-lg)'
-              }}
-            >
-              <Camera size={42} style={{ color: '#38bdf8', margin: '0 auto 10px' }} />
-              <h4 style={{ color: 'var(--text-main)', fontWeight: 700, margin: '0 0 4px 0' }}>No Video Archive DP Set</h4>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: '0 0 16px 0', maxWidth: '440px', marginInline: 'auto' }}>
-                Set a dedicated DP for your Video Archives section. Upload an image or enter an image URL.
-              </p>
-              <button className="btn btn-primary btn-sm" onClick={() => setIsDpModalOpen(true)}>
-                <Upload size={14} />
-                <span>Upload DP</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ============================================================ */}
-      {/* 2. MAIN SECTION: ARCHIVED VIDEOS GRID                         */}
-      {/* ============================================================ */}
-      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '28px' }}>
+      {/* MAIN SECTION: ARCHIVED VIDEOS GRID (No extra DP/Cover section) */}
+      <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
           <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
             Archived Videos ({videos.length})
           </h2>
 
-          {/* Filter Bar */}
-          <div className="filter-bar" style={{ margin: 0 }}>
-            <select
-              className="filter-select"
-              value={selectedProgram}
-              onChange={(e) => setSelectedProgram(e.target.value)}
+          {/* Filter Bar & Direct Upload Video */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div className="filter-bar" style={{ margin: 0 }}>
+              <select
+                className="filter-select"
+                value={selectedProgram}
+                onChange={(e) => setSelectedProgram(e.target.value)}
+              >
+                <option value="">All Programs ({allPrograms?.length || 0})</option>
+                {(allPrograms || []).map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.program_code})</option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={uploadingDirect}
+              onClick={() => directVideoInputRef.current?.click()}
             >
-              <option value="">All Programs ({allPrograms?.length || 0})</option>
-              {(allPrograms || []).map((p) => (
-                <option key={p.id} value={p.id}>{p.name} ({p.program_code})</option>
-              ))}
-            </select>
+              <Upload size={14} />
+              <span>{uploadingDirect ? 'Uploading...' : 'Upload Video'}</span>
+            </button>
           </div>
         </div>
 
@@ -421,10 +283,27 @@ export default function VideosView({ showToast, allPrograms }) {
             <p style={{ marginTop: '12px' }}>Loading video records...</p>
           </div>
         ) : videos.length === 0 ? (
-          <div className="stic-card" style={{ padding: '50px', textAlign: 'center', color: 'var(--text-subtle)' }}>
+          <div
+            className="stic-card"
+            style={{ padding: '50px', textAlign: 'center', color: 'var(--text-subtle)', cursor: 'pointer' }}
+            onClick={() => directVideoInputRef.current?.click()}
+          >
             <Video size={40} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
             <h3>No Video Recordings Linked</h3>
-            <p style={{ marginTop: '4px', fontSize: '0.88rem' }}>Click "+ Add Video" to archive YouTube or Drive presentations.</p>
+            <p style={{ marginTop: '4px', marginBottom: '16px', fontSize: '0.88rem' }}>
+              Click here or click &ldquo;Upload Video&rdquo; to choose a video file from your device, or use &ldquo;Add Video Link&rdquo;.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={uploadingDirect}
+              onClick={(e) => {
+                e.stopPropagation();
+                directVideoInputRef.current?.click();
+              }}
+            >
+              <Upload size={14} /> {uploadingDirect ? 'Uploading...' : 'Choose Video File'}
+            </button>
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
@@ -486,57 +365,6 @@ export default function VideosView({ showToast, allPrograms }) {
           </div>
         )}
       </div>
-
-      {/* ============================================================ */}
-      {/* MODAL: UPLOAD / CHANGE VIDEO ARCHIVE DP                      */}
-      {/* ============================================================ */}
-      {isDpModalOpen && (
-        <div className="modal-backdrop no-print" onClick={() => setIsDpModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{videoDp ? 'Change Video Archive DP' : 'Upload Video Archive DP'}</h2>
-              <button className="btn-icon" onClick={() => setIsDpModalOpen(false)}><X size={18} /></button>
-            </div>
-
-            <form onSubmit={handleSaveVideoDp}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div className="form-group">
-                  <label className="form-label">Select Image File</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="form-control"
-                    onChange={(e) => setDpFile(e.target.files[0] || null)}
-                  />
-                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                    Upload a high quality image file to use as the Video Archive DP.
-                  </p>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Or Image URL</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="https://images.unsplash.com/..."
-                    value={customDpUrl}
-                    onChange={(e) => setCustomDpUrl(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button type="button" className="btn btn-outline" onClick={() => setIsDpModalOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={dpUploading}>
-                  {dpUploading ? 'Saving...' : 'Set Video Archive DP'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Add Video Modal */}
       {isAddOpen && (

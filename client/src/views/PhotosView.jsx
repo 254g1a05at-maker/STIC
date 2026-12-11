@@ -1,14 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Image,
   Plus,
   Trash2,
   X,
   Upload,
-  Camera,
-  CheckCircle2,
-  Sparkles,
-  Layers
+  Camera
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -16,17 +13,18 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
   const [photos, setPhotos] = useState([]);
   const [selectedProgram, setSelectedProgram] = useState('');
   const [loading, setLoading] = useState(true);
+  const [uploadingDirect, setUploadingDirect] = useState(false);
 
-  // Gallery DP State
-  const [galleryDp, setGalleryDp] = useState('');
-  const [isDpModalOpen, setIsDpModalOpen] = useState(false);
-  const [dpFile, setDpFile] = useState(null);
-  const [selectedExistingPhotoUrl, setSelectedExistingPhotoUrl] = useState('');
-  const [dpUploading, setDpUploading] = useState(false);
-  const [dpTab, setDpTab] = useState('upload'); // 'upload' or 'select'
+  // Cover Photo State (stored in gallery_dp_url setting)
+  const [coverPhoto, setCoverPhoto] = useState('');
+  const [coverUploading, setCoverUploading] = useState(false);
   const [photoShape, setPhotoShape] = useState('circle'); // 'circle' | 'rect'
 
-  // Photo Upload Modal & Lightbox
+  // Hidden file inputs for direct one-click file choosing
+  const coverInputRef = useRef(null);
+  const directPhotoInputRef = useRef(null);
+
+  // Optional Photo Upload Modal (for URL or custom caption) & Lightbox
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [photoCaption, setPhotoCaption] = useState('');
   const [programId, setProgramId] = useState('');
@@ -36,7 +34,7 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
 
   useEffect(() => {
     fetchPhotos();
-    fetchGalleryDp();
+    fetchCoverPhoto();
   }, [selectedProgram]);
 
   useEffect(() => {
@@ -64,56 +62,71 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
     }
   };
 
-  const fetchGalleryDp = async () => {
+  const fetchCoverPhoto = async () => {
     try {
       const res = await api.getSettings();
       const settings = res.data?.settings || {};
-      setGalleryDp(settings.gallery_dp_url || '');
+      setCoverPhoto(settings.gallery_dp_url || '');
     } catch (err) {
       // Background settings fetch
     }
   };
 
-  // Upload or Change Gallery DP Submit
-  const handleSaveGalleryDp = async (e) => {
-    e.preventDefault();
-    if (!dpFile && !selectedExistingPhotoUrl) {
-      showToast('error', 'Selection Required', 'Please select an image file to upload or choose an existing photo.');
-      return;
-    }
+  const handleDirectCoverChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
 
     try {
-      setDpUploading(true);
-      let res;
-      if (dpFile) {
-        const formData = new FormData();
-        formData.append('dp', dpFile);
-        res = await api.setGalleryDp(formData);
-      } else {
-        res = await api.setGalleryDp({ dp_url: selectedExistingPhotoUrl });
-      }
-
-      setGalleryDp(res.gallery_dp_url);
-      showToast('success', 'Gallery DP Updated!', 'Your Photo Gallery visual identity image has been saved.');
-      setIsDpModalOpen(false);
-      setDpFile(null);
-      setSelectedExistingPhotoUrl('');
+      setCoverUploading(true);
+      const formData = new FormData();
+      formData.append('dp', file);
+      const res = await api.setGalleryDp(formData);
+      setCoverPhoto(res.gallery_dp_url);
+      showToast('success', 'Cover Photo Updated', 'Photo gallery cover photo saved.');
     } catch (err) {
-      showToast('error', 'DP Update Failed', err.message);
+      showToast('error', 'Cover Update Failed', err.message);
     } finally {
-      setDpUploading(false);
+      setCoverUploading(false);
     }
   };
 
-  // Remove Gallery DP
-  const handleRemoveGalleryDp = async () => {
-    if (!window.confirm('Are you sure you want to remove the Gallery DP?')) return;
+  const handleRemoveCoverPhoto = async () => {
+    if (!window.confirm('Are you sure you want to remove the cover photo?')) return;
     try {
       await api.removeGalleryDp();
-      setGalleryDp('');
-      showToast('success', 'Gallery DP Removed', 'The Gallery DP has been cleared.');
+      setCoverPhoto('');
+      showToast('success', 'Cover Photo Removed', 'The cover photo has been cleared.');
     } catch (err) {
       showToast('error', 'Remove Failed', err.message);
+    }
+  };
+
+  // Direct file upload straight from the Photos section
+  const handleDirectPhotosSelected = async (e) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    try {
+      setUploadingDirect(true);
+      const data = new FormData();
+      if (selectedProgram) {
+        data.append('program_id', selectedProgram);
+        const pObj = allPrograms?.find(p => String(p.id) === String(selectedProgram));
+        if (pObj?.program_code) data.append('program_code', pObj.program_code);
+      }
+      for (let i = 0; i < files.length; i++) {
+        data.append('photo', files[i]);
+      }
+
+      await api.uploadPhotos(data);
+      showToast('success', 'Photos Uploaded', `${files.length} photo(s) added to gallery.`);
+      fetchPhotos();
+    } catch (err) {
+      showToast('error', 'Upload Failed', err.message);
+    } finally {
+      e.target.value = '';
+      setUploadingDirect(false);
     }
   };
 
@@ -163,6 +176,23 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
 
   return (
     <div className="page-container">
+      {/* Hidden Direct File Inputs */}
+      <input
+        ref={coverInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleDirectCoverChange}
+      />
+      <input
+        ref={directPhotoInputRef}
+        type="file"
+        multiple
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleDirectPhotosSelected}
+      />
+
       {/* Top Header */}
       <div className="page-header-row no-print" style={{ alignItems: 'center' }}>
         <div className="page-title-wrap">
@@ -189,144 +219,88 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
           </div>
         </div>
 
-        <button className="btn btn-primary" onClick={() => setIsAddOpen(true)}>
-          <Plus size={16} /> + Upload Photos
-        </button>
-      </div>
-
-      {/* ============================================================ */}
-      {/* 1. DEDICATED SECTION: GALLERY DP                             */}
-      {/* ============================================================ */}
-      <div style={{ marginBottom: '32px' }}>
-        <div
-          style={{
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-highlight)',
-            borderRadius: 'var(--radius-xl)',
-            padding: '24px',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.2)'
-          }}
-        >
-          {/* Section Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="badge badge-emerald">Visual Identity</span>
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
-                  Gallery DP
-                </h2>
-              </div>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '4px 0 0 0' }}>
-                Dedicated profile/cover image for the STIC Photo Gallery. Kept completely separate from normal gallery photos.
-              </p>
-            </div>
-
-            {/* DP Action Buttons: Upload DP / Change DP, Remove DP */}
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button className="btn btn-primary btn-sm" onClick={() => setIsDpModalOpen(true)}>
-                <Upload size={14} />
-                <span>{galleryDp ? 'Change DP' : 'Upload DP'}</span>
-              </button>
-
-              {galleryDp && (
-                <button className="btn btn-outline btn-sm" onClick={handleRemoveGalleryDp} style={{ color: 'var(--danger)' }}>
-                  <Trash2 size={14} />
-                  <span>Remove DP</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Display Banner / Card */}
-          {galleryDp ? (
-            <div
-              style={{
-                position: 'relative',
-                height: '200px',
-                borderRadius: 'var(--radius-lg)',
-                overflow: 'hidden',
-                border: '1px solid var(--border-subtle)',
-                background: '#090d16'
-              }}
-            >
-              <img
-                src={galleryDp}
-                alt="Gallery DP"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)',
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  padding: '20px'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  <div
-                    style={{
-                      width: '110px',
-                      height: '110px',
-                      minWidth: '110px',
-                      minHeight: '110px',
-                      aspectRatio: '1 / 1',
-                      borderRadius: '50%',
-                      border: '4px solid #34d399',
-                      overflow: 'hidden',
-                      background: '#000',
-                      boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
-                      flexShrink: 0
-                    }}
-                  >
-                    <img src={galleryDp} alt="Gallery Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
-                  </div>
-                  <div>
-                    <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '1.15rem' }}>
-                      STIC Photo Gallery DP
-                    </div>
-                    <div style={{ color: '#34d399', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <CheckCircle2 size={13} /> Active Gallery Profile Image
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              style={{
-                padding: '36px 20px',
-                textAlign: 'center',
-                background: 'var(--bg-main)',
-                border: '2px dashed var(--border-subtle)',
-                borderRadius: 'var(--radius-lg)'
-              }}
-            >
-              <Camera size={42} style={{ color: '#34d399', margin: '0 auto 10px' }} />
-              <h4 style={{ color: 'var(--text-main)', fontWeight: 700, margin: '0 0 4px 0' }}>No Gallery DP Set</h4>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: '0 0 16px 0', maxWidth: '440px', marginInline: 'auto' }}>
-                Set a dedicated DP for your Photo Gallery. You can upload a new picture or pick one from your existing photos.
-              </p>
-              <button className="btn btn-primary btn-sm" onClick={() => setIsDpModalOpen(true)}>
-                <Upload size={14} />
-                <span>Upload DP</span>
-              </button>
-            </div>
-          )}
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={coverUploading}
+            onClick={() => coverInputRef.current?.click()}
+          >
+            <Camera size={16} />
+            <span>{coverUploading ? 'Updating Cover...' : (coverPhoto ? 'Change Cover Photo' : 'Set Cover Photo')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => {
+              setProgramId(selectedProgram || '');
+              setIsAddOpen(true);
+            }}
+          >
+            <Plus size={16} /> Add URL / Caption
+          </button>
         </div>
       </div>
 
-      {/* ============================================================ */}
-      {/* 2. MAIN SECTION: PHOTOS GRID                                 */}
-      {/* ============================================================ */}
-      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '28px' }}>
+      {/* Clean Cover Photo Banner (only shown if set, no extra DP section) */}
+      {coverPhoto && (
+        <div
+          style={{
+            position: 'relative',
+            height: '200px',
+            borderRadius: 'var(--radius-xl)',
+            overflow: 'hidden',
+            border: '1px solid var(--border-subtle)',
+            background: '#090d16',
+            marginBottom: '26px'
+          }}
+        >
+          <img
+            src={coverPhoto}
+            alt="Gallery Cover"
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 55%)',
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'flex-end',
+              padding: '14px',
+              gap: '8px'
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={coverUploading}
+              onClick={() => coverInputRef.current?.click()}
+            >
+              <Camera size={14} />
+              <span>{coverUploading ? 'Updating...' : 'Change Cover Photo'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={handleRemoveCoverPhoto}
+            >
+              <Trash2 size={14} />
+              <span>Remove</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MAIN SECTION: PHOTOS GRID */}
+      <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
           <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
             Photos ({photos.length})
           </h2>
 
-          {/* Filter Bar & Shape Switcher */}
+          {/* Filter Bar, Shape Switcher & Direct Upload Photos */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <div className="filter-bar" style={{ margin: 0 }}>
               <select
@@ -359,6 +333,16 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
                 ■ Classic Card
               </button>
             </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={uploadingDirect}
+              onClick={() => directPhotoInputRef.current?.click()}
+            >
+              <Upload size={14} />
+              <span>{uploadingDirect ? 'Uploading...' : 'Upload Photos'}</span>
+            </button>
           </div>
         </div>
 
@@ -369,10 +353,27 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
             <p style={{ marginTop: '12px' }}>Loading visual gallery...</p>
           </div>
         ) : photos.length === 0 ? (
-          <div className="stic-card" style={{ padding: '50px', textAlign: 'center', color: 'var(--text-subtle)' }}>
+          <div
+            className="stic-card"
+            style={{ padding: '50px', textAlign: 'center', color: 'var(--text-subtle)', cursor: 'pointer' }}
+            onClick={() => directPhotoInputRef.current?.click()}
+          >
             <Image size={40} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
             <h3>No Photos Found</h3>
-            <p style={{ marginTop: '4px', fontSize: '0.88rem' }}>Upload photos from recent STIC workshops or initiatives.</p>
+            <p style={{ marginTop: '4px', marginBottom: '16px', fontSize: '0.88rem' }}>
+              Click here or click &ldquo;Upload Photos&rdquo; to choose image files directly from your device.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={uploadingDirect}
+              onClick={(e) => {
+                e.stopPropagation();
+                directPhotoInputRef.current?.click();
+              }}
+            >
+              <Upload size={14} /> {uploadingDirect ? 'Uploading...' : 'Choose Photos'}
+            </button>
           </div>
         ) : (
           <div className="photo-gallery-grid">
@@ -417,108 +418,7 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
         )}
       </div>
 
-      {/* ============================================================ */}
-      {/* MODAL: UPLOAD / CHANGE GALLERY DP                            */}
-      {/* ============================================================ */}
-      {isDpModalOpen && (
-        <div className="modal-backdrop no-print" onClick={() => setIsDpModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{galleryDp ? 'Change Gallery DP' : 'Upload Gallery DP'}</h2>
-              <button className="btn-icon" onClick={() => setIsDpModalOpen(false)}><X size={18} /></button>
-            </div>
-
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Tab selector: Upload File vs Select Existing */}
-              <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '10px' }}>
-                <button
-                  type="button"
-                  className={`tab-btn ${dpTab === 'upload' ? 'active' : ''}`}
-                  onClick={() => { setDpTab('upload'); setSelectedExistingPhotoUrl(''); }}
-                >
-                  <Upload size={14} /> Upload New File
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn ${dpTab === 'select' ? 'active' : ''}`}
-                  onClick={() => { setDpTab('select'); setDpFile(null); }}
-                >
-                  <Image size={14} /> Choose From Gallery Photos ({photos.length})
-                </button>
-              </div>
-
-              {dpTab === 'upload' ? (
-                <div className="form-group">
-                  <label className="form-label required">Select Image File</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="form-control"
-                    onChange={(e) => setDpFile(e.target.files[0] || null)}
-                  />
-                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                    Supports JPG, PNG, WEBP images. Will be saved as your permanent Gallery DP.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <label className="form-label" style={{ marginBottom: '10px', display: 'block' }}>
-                    Click a photo to set as Gallery DP:
-                  </label>
-                  {photos.length === 0 ? (
-                    <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                      No gallery photos available. Please switch to "Upload New File".
-                    </div>
-                  ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', maxHeight: '220px', overflowY: 'auto' }}>
-                      {photos.map((pt) => {
-                        const isSelected = selectedExistingPhotoUrl === pt.photo_url;
-                        return (
-                          <div
-                            key={pt.id}
-                            style={{
-                              position: 'relative',
-                              height: '80px',
-                              borderRadius: 'var(--radius-md)',
-                              overflow: 'hidden',
-                              border: isSelected ? '3px solid #34d399' : '1px solid var(--border-subtle)',
-                              cursor: 'pointer'
-                            }}
-                            onClick={() => setSelectedExistingPhotoUrl(pt.photo_url)}
-                          >
-                            <img src={pt.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            {isSelected && (
-                              <div style={{ position: 'absolute', top: '4px', right: '4px', background: '#34d399', color: '#000', borderRadius: '50%', padding: '2px' }}>
-                                <CheckCircle2 size={14} />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="modal-footer">
-              <button type="button" className="btn btn-outline" onClick={() => setIsDpModalOpen(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleSaveGalleryDp}
-                disabled={dpUploading}
-              >
-                {dpUploading ? 'Saving...' : 'Set Gallery DP'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Upload Photos Modal */}
+      {/* Upload Photos Modal (for URL or custom caption) */}
       {isAddOpen && (
         <div className="modal-backdrop no-print" onClick={() => setIsAddOpen(false)}>
           <div className="modal-content" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>

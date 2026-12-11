@@ -257,8 +257,8 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
       showToast('error', 'Select Member', 'Please select a club member.');
       return;
     }
-    if ((program.coordinators || []).length >= 5) {
-      showToast('error', 'Limit Reached', 'Maximum 5 coordinators allowed for this event.');
+    if ((program.coordinators || []).length >= 10) {
+      showToast('error', 'Limit Reached', 'Maximum 10 coordinators allowed for this event.');
       setIsAddCoordOpen(false);
       return;
     }
@@ -789,18 +789,18 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
       {activeTab === 'team' && (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }} className="no-print">
-            <h3 style={{ fontSize: '1.15rem' }}>Organizing Committee &amp; Coordinators ({(program.coordinators || []).length}/5)</h3>
+            <h3 style={{ fontSize: '1.15rem' }}>Organizing Committee &amp; Coordinators ({(program.coordinators || []).length}/10)</h3>
             <button
               className="btn btn-primary btn-sm"
               onClick={() => {
-                if ((program.coordinators || []).length >= 5) {
-                  showToast('error', 'Coordinator Limit Reached', 'Maximum 5 coordinators allowed per event.');
+                if ((program.coordinators || []).length >= 10) {
+                  showToast('error', 'Coordinator Limit Reached', 'Maximum 10 coordinators allowed per event.');
                   return;
                 }
                 setIsAddCoordOpen(true);
               }}
             >
-              <Plus size={15} /> + Appoint Coordinator ({ (program.coordinators || []).length }/5)
+              <Plus size={15} /> + Appoint Coordinator ({ (program.coordinators || []).length }/10)
             </button>
           </div>
 
@@ -1167,7 +1167,7 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
                   <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>Select Club Member *</span>
                     <span style={{ fontSize: '0.74rem', color: 'var(--primary-light)', fontWeight: 600 }}>
-                      Current: {(program.coordinators || []).length} / 5
+                      Current: {(program.coordinators || []).length} / 10
                     </span>
                   </label>
                   <select

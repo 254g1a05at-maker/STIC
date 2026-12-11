@@ -389,6 +389,8 @@ export default function App() {
           {currentView === 'coordinators' && (
             <CoordinatorsView
               showToast={showToast}
+              allMembers={allMembers}
+              onRefreshPrograms={loadInitialData}
               onSelectProgram={(id) => {
                 setSelectedProgramId(id);
                 setCurrentView('program-detail');

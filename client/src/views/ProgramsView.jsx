@@ -80,11 +80,11 @@ export default function ProgramsView({
   });
 
   const handleSelectCoordinatorMember = (memberId) => {
-    if ((formData?.coordinator_ids || []).length >= 5) {
+    if ((formData?.coordinator_ids || []).length >= 10) {
       if (showToast) {
-        showToast('error', 'Coordinator Limit Reached', 'You can select up to 5 coordinators for an event.');
+        showToast('error', 'Coordinator Limit Reached', 'You can select up to 10 coordinators for an event.');
       } else {
-        alert('You can select a maximum of 5 coordinators for each event.');
+        alert('You can select a maximum of 10 coordinators for each event.');
       }
       setShowCoordDropdown(false);
       return;
@@ -565,9 +565,9 @@ export default function ProgramsView({
 
                   <div className="form-group form-full" style={{ position: 'relative' }}>
                     <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>Assign Event Coordinators (Up to 5)</span>
-                      <span style={{ fontSize: '0.74rem', color: formData.coordinator_ids.length >= 5 ? '#fb7185' : 'var(--primary-light)', fontWeight: 700 }}>
-                        {formData.coordinator_ids.length} / 5 Selected {formData.coordinator_ids.length >= 5 ? '(Maximum Reached)' : ''}
+                      <span>Assign Event Coordinators (Up to 10)</span>
+                      <span style={{ fontSize: '0.74rem', color: formData.coordinator_ids.length >= 10 ? '#fb7185' : 'var(--primary-light)', fontWeight: 700 }}>
+                        {formData.coordinator_ids.length} / 10 Selected {formData.coordinator_ids.length >= 10 ? '(Maximum Reached)' : ''}
                       </span>
                     </label>
 
@@ -660,15 +660,15 @@ export default function ProgramsView({
                         <input
                           type="text"
                           className="form-input"
-                          placeholder={formData.coordinator_ids.length >= 5 ? "Maximum 5 coordinators assigned for this event" : "Type member name, college ID, or department to assign (up to 5)..."}
-                          disabled={formData.coordinator_ids.length >= 5}
+                          placeholder={formData.coordinator_ids.length >= 10 ? "Maximum 10 coordinators assigned for this event" : "Type member name, college ID, or department to assign (up to 10)..."}
+                          disabled={formData.coordinator_ids.length >= 10}
                           value={coordSearchQuery}
                           onChange={(e) => {
                             setCoordSearchQuery(e.target.value);
                             setShowCoordDropdown(true);
                           }}
                           onFocus={() => {
-                            if (formData.coordinator_ids.length < 5) setShowCoordDropdown(true);
+                            if (formData.coordinator_ids.length < 10) setShowCoordDropdown(true);
                           }}
                           onKeyDown={handleCoordKeyDown}
                           style={{ paddingLeft: '36px', fontSize: '0.84rem' }}
@@ -676,7 +676,7 @@ export default function ProgramsView({
                       </div>
 
                       {/* Floating Suggestions Dropdown */}
-                      {showCoordDropdown && coordSearchQuery.trim() !== '' && formData.coordinator_ids.length < 5 && (
+                      {showCoordDropdown && coordSearchQuery.trim() !== '' && formData.coordinator_ids.length < 10 && (
                         <div
                           style={{
                             position: 'absolute',
@@ -748,7 +748,7 @@ export default function ProgramsView({
                                   </div>
                                 </div>
                                 <span className="badge badge-primary" style={{ fontSize: '0.68rem', padding: '3px 8px' }}>
-                                  + Select ({formData.coordinator_ids.length + 1}/5)
+                                  + Select ({formData.coordinator_ids.length + 1}/10)
                                 </span>
                               </div>
                             ))
@@ -757,7 +757,7 @@ export default function ProgramsView({
                       )}
                     </div>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', marginTop: '4px', display: 'block' }}>
-                      Choose up to 5 coordinators per event. Coordinator DP details and academic information will be automatically attached.
+                      Choose up to 10 coordinators per event. Full academic and contact details are automatically linked.
                     </span>
                   </div>
 

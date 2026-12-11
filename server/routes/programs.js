@@ -85,9 +85,10 @@ router.get('/', requireAuth, async (req, res) => {
 
     const rawPrograms = await db.prepare(query).all(...params);
 
-    // Attach coordinators list to each program
+    // Attach coordinators list with full member details to each program
     const getCoordinators = db.prepare(`
       SELECT 
+        m.id as id,
         m.id as member_id,
         m.full_name,
         m.college_id,
@@ -95,6 +96,12 @@ router.get('/', requireAuth, async (req, res) => {
         m.phone,
         m.year,
         m.branch,
+        m.section,
+        m.position,
+        m.department_id,
+        m.joining_date,
+        m.status,
+        m.notes,
         m.profile_photo,
         d.name as department_name,
         pc.role_title
@@ -102,6 +109,7 @@ router.get('/', requireAuth, async (req, res) => {
       JOIN club_members m ON pc.member_id = m.id
       LEFT JOIN departments d ON m.department_id = d.id
       WHERE pc.program_id = ?
+      ORDER BY pc.id ASC
     `);
 
     const programs = await Promise.all(rawPrograms.map(async (p) => {
@@ -141,12 +149,19 @@ router.get('/:id', requireAuth, async (req, res) => {
     const coordinators = await db.prepare(`
       SELECT 
         m.id,
+        m.id as member_id,
         m.full_name,
         m.college_id,
         m.email,
         m.phone,
         m.year,
         m.branch,
+        m.section,
+        m.position,
+        m.department_id,
+        m.joining_date,
+        m.status,
+        m.notes,
         m.profile_photo,
         d.name as department_name,
         pc.role_title
@@ -154,7 +169,7 @@ router.get('/:id', requireAuth, async (req, res) => {
       JOIN club_members m ON pc.member_id = m.id
       LEFT JOIN departments d ON m.department_id = d.id
       WHERE pc.program_id = ?
-      ORDER BY m.full_name ASC
+      ORDER BY pc.id ASC
     `).all(programId);
 
     // 2. Photos
@@ -299,7 +314,7 @@ router.post('/', requireAuth, upload.single('poster'), async (req, res) => {
         INSERT OR IGNORE INTO program_coordinators (program_id, member_id, role_title)
         VALUES (?, ?, ?)
       `);
-      for (const mId of ids.slice(0, 5)) {
+      for (const mId of ids.slice(0, 10)) {
         if (mId) await insertCoord.run(programId, Number(mId), coordinator_role || 'Coordinator');
       }
     }
@@ -422,7 +437,7 @@ router.put('/:id', requireAuth, upload.single('poster'), async (req, res) => {
         INSERT OR IGNORE INTO program_coordinators (program_id, member_id, role_title)
         VALUES (?, ?, ?)
       `);
-      for (const mId of ids.slice(0, 5)) {
+      for (const mId of ids.slice(0, 10)) {
         if (mId) await insertCoord.run(effectiveId, Number(mId), 'Coordinator');
       }
     }
@@ -512,10 +527,10 @@ router.post('/:id/coordinators', requireAuth, async (req, res) => {
 
     const currentCount = (await db.prepare('SELECT COUNT(*) as count FROM program_coordinators WHERE program_id = ?').get(programId))?.count || 0;
     const isAlreadyCoord = await db.prepare('SELECT id FROM program_coordinators WHERE program_id = ? AND member_id = ?').get(programId, Number(member_id));
-    if (!isAlreadyCoord && currentCount >= 5) {
+    if (!isAlreadyCoord && currentCount >= 10) {
       return res.status(400).json({
         success: false,
-        message: 'Coordinator limit reached: Maximum 5 coordinators allowed per program.'
+        message: 'Coordinator limit reached: Maximum 10 coordinators allowed per program.'
       });
     }
 

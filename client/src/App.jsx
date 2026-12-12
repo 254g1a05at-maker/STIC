@@ -507,7 +507,7 @@ export default function App() {
 
         <footer className="app-footer no-print">
           <p>© 2026 STIC – SRIT. All Rights Reserved.</p>
-          <VaVskLiveLogo size={38} />
+          <VaVskLiveLogo size={42} />
         </footer>
       </div>
 

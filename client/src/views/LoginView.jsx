@@ -472,23 +472,22 @@ export default function LoginView({
                   background: selectedRoleObj.id === 'HOD'
                     ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.14) 0%, rgba(16, 185, 129, 0.10) 100%)'
                     : selectedRoleObj.category === 'technical'
-                    ? 'var(--accent-cyan-soft)'
-                    : selectedRoleObj.category === 'finance_lead'
-                    ? 'var(--accent-amber-soft)'
-                    : selectedRoleObj.category === 'lead'
-                    ? 'var(--accent-rose-soft)'
-                    : 'var(--primary-soft)',
-                  border: `1px solid ${
-                    selectedRoleObj.id === 'HOD'
+                      ? 'var(--accent-cyan-soft)'
+                      : selectedRoleObj.category === 'finance_lead'
+                        ? 'var(--accent-amber-soft)'
+                        : selectedRoleObj.category === 'lead'
+                          ? 'var(--accent-rose-soft)'
+                          : 'var(--primary-soft)',
+                  border: `1px solid ${selectedRoleObj.id === 'HOD'
                       ? 'rgba(234, 179, 8, 0.45)'
                       : selectedRoleObj.category === 'technical'
-                      ? 'rgba(14, 165, 233, 0.35)'
-                      : selectedRoleObj.category === 'finance_lead'
-                      ? 'rgba(234, 179, 8, 0.35)'
-                      : selectedRoleObj.category === 'lead'
-                      ? 'rgba(244, 63, 94, 0.35)'
-                      : 'rgba(16, 185, 129, 0.35)'
-                  }`,
+                        ? 'rgba(14, 165, 233, 0.35)'
+                        : selectedRoleObj.category === 'finance_lead'
+                          ? 'rgba(234, 179, 8, 0.35)'
+                          : selectedRoleObj.category === 'lead'
+                            ? 'rgba(244, 63, 94, 0.35)'
+                            : 'rgba(16, 185, 129, 0.35)'
+                    }`,
                   borderRadius: '12px',
                   padding: '12px 14px',
                   fontSize: '0.8rem',
@@ -638,7 +637,7 @@ export default function LoginView({
 
           <footer className="login-footer">
             <p>© 2026 STIC – SRIT. All Rights Reserved.</p>
-            <VaVskLiveLogo size={34} compact />
+            <VaVskLiveLogo size={36} compact />
           </footer>
         </div>
       </div>

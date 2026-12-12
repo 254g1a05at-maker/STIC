@@ -3347,40 +3347,41 @@ button, input, select, textarea {
 }
 
 /* ==========================================================================
-   VA × VSK LIVE 3D REVOLVING & SHINING TECH MEDALLION LOGO
+   VA × VSK LIVE 3D REVOLVING & SHINING CRIMSON TECH MEDALLION LOGO
    ========================================================================== */
 .va-vsk-logo-badge {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 12px 5px 6px;
+  gap: 11px;
+  padding: 5px 14px 5px 6px;
   border-radius: 999px;
   background: linear-gradient(
     135deg,
-    rgba(6, 182, 212, 0.1),
-    rgba(16, 185, 129, 0.08),
-    rgba(99, 102, 241, 0.1)
+    rgba(225, 29, 72, 0.18),
+    rgba(24, 4, 10, 0.72),
+    rgba(239, 68, 68, 0.2)
   );
-  border: 1px solid rgba(34, 211, 238, 0.28);
+  border: 1px solid rgba(255, 42, 75, 0.5);
   box-shadow:
-    0 0 18px rgba(6, 182, 212, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 0 22px rgba(239, 68, 68, 0.28),
+    0 0 8px rgba(255, 30, 66, 0.18),
+    inset 0 1px 0 rgba(255, 228, 230, 0.18);
   transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
   user-select: none;
 }
 
 .va-vsk-logo-badge.is-compact {
-  padding: 4px 10px 4px 5px;
-  gap: 8px;
+  padding: 4px 12px 4px 5px;
+  gap: 9px;
 }
 
 .va-vsk-logo-badge:hover {
-  transform: translateY(-1px);
-  border-color: rgba(34, 211, 238, 0.65);
+  transform: translateY(-2px) scale(1.03);
+  border-color: rgba(255, 77, 109, 0.9);
   box-shadow:
-    0 0 24px rgba(34, 211, 238, 0.28),
-    0 0 12px rgba(16, 185, 129, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    0 0 32px rgba(255, 30, 66, 0.48),
+    0 0 14px rgba(251, 113, 133, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .va-vsk-stage {
@@ -3388,39 +3389,39 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  perspective: 420px;
+  perspective: 460px;
   flex-shrink: 0;
 }
 
 .va-vsk-aura {
   position: absolute;
-  inset: -4px;
+  inset: -6px;
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(34, 211, 238, 0.35) 0%,
-    rgba(16, 185, 129, 0.18) 45%,
-    transparent 72%
+    rgba(255, 30, 66, 0.52) 0%,
+    rgba(225, 29, 72, 0.25) 48%,
+    transparent 74%
   );
-  filter: blur(5px);
-  animation: vaVskGlowPulse 2.8s ease-in-out infinite;
+  filter: blur(6px);
+  animation: vaVskGlowPulse 2.1s ease-in-out infinite;
   pointer-events: none;
 }
 
 .va-vsk-orbit {
   position: absolute;
-  inset: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
+  inset: -5px;
+  width: calc(100% + 10px);
+  height: calc(100% + 10px);
   pointer-events: none;
 }
 
 .va-vsk-orbit-outer {
-  animation: vaVskOrbitCW 6.5s linear infinite;
+  animation: vaVskOrbitCW 5.2s linear infinite;
 }
 
 .va-vsk-orbit-inner {
-  animation: vaVskOrbitCCW 4.5s linear infinite;
+  animation: vaVskOrbitCCW 3.6s linear infinite;
 }
 
 .va-vsk-coin {
@@ -3428,11 +3429,11 @@ button, input, select, textarea {
   width: 76%;
   height: 76%;
   transform-style: preserve-3d;
-  animation: vaVskSpin3d 5.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation: vaVskSpin3d 4.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .va-vsk-logo-badge:hover .va-vsk-coin {
-  animation-duration: 2.6s;
+  animation-duration: 2.2s;
 }
 
 .va-vsk-face {
@@ -3445,23 +3446,23 @@ button, input, select, textarea {
   overflow: hidden;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  border: 1.5px solid rgba(34, 211, 238, 0.72);
+  border: 1.8px solid rgba(255, 59, 92, 0.92);
   box-shadow:
-    0 0 12px rgba(6, 182, 212, 0.45),
-    inset 0 0 10px rgba(16, 185, 129, 0.35);
+    0 0 16px rgba(255, 30, 66, 0.65),
+    inset 0 0 12px rgba(255, 77, 109, 0.45);
 }
 
 .va-vsk-front {
-  background: radial-gradient(circle at 30% 25%, #0f2942 0%, #071324 68%, #040914 100%);
+  background: radial-gradient(circle at 30% 25%, #580615 0%, #240309 62%, #0a0002 100%);
 }
 
 .va-vsk-back {
   transform: rotateY(180deg);
-  border-color: rgba(52, 211, 153, 0.78);
-  background: radial-gradient(circle at 30% 25%, #0b2e2a 0%, #06181c 68%, #030b10 100%);
+  border-color: rgba(251, 113, 133, 0.95);
+  background: radial-gradient(circle at 30% 25%, #650919 0%, #29030b 62%, #0a0002 100%);
   box-shadow:
-    0 0 12px rgba(16, 185, 129, 0.48),
-    inset 0 0 10px rgba(34, 211, 238, 0.32);
+    0 0 16px rgba(244, 63, 94, 0.68),
+    inset 0 0 12px rgba(251, 146, 60, 0.35);
 }
 
 .va-vsk-hex-bg {
@@ -3469,7 +3470,7 @@ button, input, select, textarea {
   inset: 1px;
   width: calc(100% - 2px);
   height: calc(100% - 2px);
-  opacity: 0.9;
+  opacity: 0.95;
   pointer-events: none;
 }
 
@@ -3478,23 +3479,23 @@ button, input, select, textarea {
   z-index: 2;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-weight: 900;
-  font-size: 0.66rem;
-  letter-spacing: 0.04em;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
   line-height: 1;
-  background: linear-gradient(125deg, #ffffff 10%, #67e8f9 48%, #34d399 90%);
+  background: linear-gradient(125deg, #ffffff 12%, #fecdd3 48%, #ff2a4b 92%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.75));
+  filter: drop-shadow(0 0 8px rgba(255, 30, 66, 0.95));
 }
 
 .va-vsk-monogram.is-vsk {
-  font-size: 0.56rem;
+  font-size: 0.6rem;
   letter-spacing: 0.03em;
-  background: linear-gradient(125deg, #ffffff 10%, #6ee7b7 48%, #38bdf8 90%);
+  background: linear-gradient(125deg, #ffffff 12%, #ffe4e6 48%, #fb7185 92%);
   -webkit-background-clip: text;
   background-clip: text;
-  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.8));
+  filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.95));
 }
 
 /* Sweeping diagonal laser shine across coin faces */
@@ -3502,18 +3503,18 @@ button, input, select, textarea {
   position: absolute;
   top: -50%;
   left: -90%;
-  width: 65%;
+  width: 68%;
   height: 200%;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.15) 35%,
-    rgba(255, 255, 255, 0.82) 50%,
-    rgba(103, 232, 249, 0.35) 65%,
+    rgba(255, 228, 230, 0.2) 32%,
+    rgba(255, 255, 255, 0.92) 50%,
+    rgba(255, 59, 92, 0.45) 68%,
     transparent 100%
   );
   transform: rotate(28deg);
-  animation: vaVskShineSweep 2.6s ease-in-out infinite;
+  animation: vaVskShineSweep 2.1s ease-in-out infinite;
   pointer-events: none;
   z-index: 3;
 }
@@ -3521,7 +3522,7 @@ button, input, select, textarea {
 .va-vsk-label-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .va-vsk-code-tag {
@@ -3529,51 +3530,59 @@ button, input, select, textarea {
   align-items: center;
   gap: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.74rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
 }
 
 .va-vsk-token {
-  background: linear-gradient(90deg, #22d3ee 0%, #34d399 50%, #a5b4fc 100%);
-  background-size: 200% auto;
+  background: linear-gradient(90deg, #ff2a4b 0%, #ffffff 35%, #fb7185 70%, #ff2a4b 100%);
+  background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: vaVskTextShimmer 3.2s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(255, 30, 66, 0.45));
+  animation: vaVskTextShimmer 2.5s linear infinite;
 }
 
 .va-vsk-sep {
-  color: rgba(148, 163, 184, 0.85);
-  font-size: 0.7rem;
+  color: rgba(253, 164, 175, 0.9);
+  font-size: 0.74rem;
 }
 
 .va-vsk-pulse-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #22d3ee;
-  box-shadow: 0 0 8px #22d3ee, 0 0 14px #10b981;
-  animation: vaVskDotBlink 1.8s ease-in-out infinite;
+  background: #ff2a4b;
+  box-shadow: 0 0 10px #ff1e42, 0 0 18px #fb7185;
+  animation: vaVskDotBlink 1.3s ease-in-out infinite;
 }
 
 [data-theme="light"] .va-vsk-logo-badge {
   background: linear-gradient(
     135deg,
-    rgba(6, 182, 212, 0.1),
-    rgba(16, 185, 129, 0.08),
-    rgba(79, 70, 229, 0.08)
+    rgba(255, 241, 242, 0.96),
+    rgba(254, 226, 226, 0.9),
+    rgba(255, 241, 242, 0.96)
   );
-  border-color: rgba(8, 145, 178, 0.35);
-  box-shadow: 0 2px 12px rgba(6, 182, 212, 0.12);
+  border-color: rgba(225, 29, 72, 0.55);
+  box-shadow:
+    0 4px 16px rgba(225, 29, 72, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 [data-theme="light"] .va-vsk-token {
-  background: linear-gradient(90deg, #0284c7 0%, #059669 50%, #4f46e5 100%);
-  background-size: 200% auto;
+  background: linear-gradient(90deg, #b91c1c 0%, #e11d48 45%, #fb7185 75%, #b91c1c 100%);
+  background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  filter: none;
+}
+
+[data-theme="light"] .va-vsk-sep {
+  color: #e11d48;
 }
 
 @keyframes vaVskSpin3d {

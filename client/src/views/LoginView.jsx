@@ -634,6 +634,10 @@ export default function LoginView({
               {!loading && <ArrowRight size={18} />}
             </button>
           </form>
+
+          <footer className="login-footer">
+            <p>© 2026 STIC – SRIT. All Rights Reserved.</p>
+          </footer>
         </div>
       </div>
 

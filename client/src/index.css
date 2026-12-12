@@ -3305,4 +3305,31 @@ button, input, select, textarea {
   display: none !important;
 }
 
+/* Global App & Login Footer */
+.app-footer {
+  margin-top: auto;
+  padding: 16px 28px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+  color: var(--text-subtle);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.app-footer p,
+.login-footer p {
+  margin: 0;
+}
+
+.login-footer {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+  color: var(--text-subtle);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
 

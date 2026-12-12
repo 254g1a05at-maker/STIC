@@ -503,6 +503,10 @@ export default function App() {
           )}
           </ErrorBoundary>
         </main>
+
+        <footer className="app-footer no-print">
+          <p>© 2026 STIC – SRIT. All Rights Reserved.</p>
+        </footer>
       </div>
 
       {/* Mobile Bottom Navigation Bar */}

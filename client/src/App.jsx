@@ -7,6 +7,7 @@ import MobileBottomNav from './components/MobileBottomNav';
 import Toast from './components/Toast';
 import ClubAnimationStudio from './components/ClubAnimationStudio';
 import HodWelcomeTransition from './components/HodWelcomeTransition';
+import VaVskLiveLogo from './components/VaVskLiveLogo';
 
 import LoginView from './views/LoginView';
 import DashboardView from './views/DashboardView';
@@ -506,6 +507,7 @@ export default function App() {
 
         <footer className="app-footer no-print">
           <p>© 2026 STIC – SRIT. All Rights Reserved.</p>
+          <VaVskLiveLogo size={38} />
         </footer>
       </div>
 

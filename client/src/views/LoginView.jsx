@@ -3,6 +3,7 @@ import { Lock, UserCheck, ArrowRight, Shield, AlertCircle, Sun, Moon, Globe, Che
 import { api, authState } from '../api';
 import ClubAnimationStudio from '../components/ClubAnimationStudio';
 import ViewModeSwitch from '../components/ViewModeSwitch';
+import VaVskLiveLogo from '../components/VaVskLiveLogo';
 
 // 12 AVAILABLE ROLES
 // 7 Club Representatives + 1 Dedicated Website Handler + 4 Working Committee Leads
@@ -637,6 +638,7 @@ export default function LoginView({
 
           <footer className="login-footer">
             <p>© 2026 STIC – SRIT. All Rights Reserved.</p>
+            <VaVskLiveLogo size={34} compact />
           </footer>
         </div>
       </div>

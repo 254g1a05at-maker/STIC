@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 
 /**
  * Formal ceremonial welcome transition exclusively for the Head of the Department.
- * Uses a prestigious Orange & White palette with smooth, dignified color transitions.
+ * Clean pure-white background framed with refined, smoothly transitioning orange borders.
  */
 export default function HodWelcomeTransition({ onComplete }) {
   const [isExiting, setIsExiting] = useState(false);
@@ -21,7 +21,7 @@ export default function HodWelcomeTransition({ onComplete }) {
   useEffect(() => {
     autoExitRef.current = setTimeout(() => {
       handleExit();
-    }, 3800);
+    }, 3600);
 
     return () => {
       if (autoExitRef.current) clearTimeout(autoExitRef.current);
@@ -40,9 +40,7 @@ export default function HodWelcomeTransition({ onComplete }) {
         position: 'fixed',
         inset: 0,
         zIndex: 99999,
-        background: 'linear-gradient(135deg, #c2410c 0%, #f97316 24%, #ffffff 50%, #fb923c 76%, #ea580c 100%)',
-        backgroundSize: '240% 240%',
-        animation: 'hodOrangeWhiteSweep 4s ease-in-out infinite',
+        background: '#ffffff',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -54,36 +52,19 @@ export default function HodWelcomeTransition({ onComplete }) {
         transform: isExiting ? 'scale(1.025)' : 'scale(1)',
         transition: 'opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1), transform 0.6s cubic-bezier(0.16, 1, 0.3, 1)',
         boxSizing: 'border-box',
-        padding: '24px',
-        willChange: 'opacity, transform, background-position'
+        padding: '28px',
+        willChange: 'opacity, transform'
       }}
     >
       <style>{`
-        @keyframes hodOrangeWhiteSweep {
-          0% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-          100% { background-position: 0% 50%; }
-        }
-
-        @keyframes hodOrangeWaveA {
+        @keyframes hodOrangeBorderPulse {
           0%, 100% {
-            transform: translate(-12%, -10%) scale(1);
-            opacity: 0.65;
+            border-color: #c2410c;
+            box-shadow: 0 0 0 1px rgba(234, 88, 12, 0.14), inset 0 0 0 1px rgba(234, 88, 12, 0.12);
           }
           50% {
-            transform: translate(12%, 10%) scale(1.14);
-            opacity: 0.88;
-          }
-        }
-
-        @keyframes hodOrangeWaveB {
-          0%, 100% {
-            transform: translate(12%, 10%) scale(1);
-            opacity: 0.65;
-          }
-          50% {
-            transform: translate(-12%, -10%) scale(1.14);
-            opacity: 0.88;
+            border-color: #fb923c;
+            box-shadow: 0 0 24px rgba(249, 115, 22, 0.18), inset 0 0 0 1px rgba(249, 115, 22, 0.2);
           }
         }
 
@@ -93,42 +74,9 @@ export default function HodWelcomeTransition({ onComplete }) {
           100% { background-position: 0% 50%; }
         }
 
-        @keyframes hodCardHaloCycle {
-          0%, 100% {
-            box-shadow:
-              0 22px 64px rgba(194, 65, 12, 0.28),
-              0 0 0 2px rgba(249, 115, 22, 0.45),
-              inset 0 0 24px rgba(251, 146, 60, 0.08);
-          }
-          50% {
-            box-shadow:
-              0 26px 72px rgba(234, 88, 12, 0.38),
-              0 0 0 2px rgba(194, 65, 12, 0.55),
-              inset 0 0 28px rgba(249, 115, 22, 0.14);
-          }
-        }
-
-        @keyframes hodBadgeColorCycle {
-          0%, 100% {
-            background: rgba(255, 247, 237, 0.96);
-            border-color: rgba(234, 88, 12, 0.48);
-            box-shadow: 0 4px 14px rgba(234, 88, 12, 0.14);
-          }
-          50% {
-            background: rgba(255, 237, 213, 0.96);
-            border-color: rgba(194, 65, 12, 0.65);
-            box-shadow: 0 4px 18px rgba(194, 65, 12, 0.22);
-          }
-        }
-
         @keyframes hodHonorRingSpin {
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
-        }
-
-        @keyframes hodHonorRingCounter {
-          from { transform: rotate(360deg); }
-          to { transform: rotate(0deg); }
         }
 
         @keyframes hodSalutePop {
@@ -179,11 +127,9 @@ export default function HodWelcomeTransition({ onComplete }) {
         @keyframes hodOrangeTitleCycle {
           0%, 100% {
             color: #c2410c;
-            text-shadow: 0 2px 14px rgba(234, 88, 12, 0.28);
           }
           50% {
             color: #f97316;
-            text-shadow: 0 2px 18px rgba(249, 115, 22, 0.36);
           }
         }
 
@@ -209,7 +155,7 @@ export default function HodWelcomeTransition({ onComplete }) {
 
         @keyframes hodDividerExpand {
           0% { width: 0px; opacity: 0; }
-          100% { width: 210px; opacity: 1; }
+          100% { width: 180px; opacity: 1; }
         }
 
         @keyframes hodProgressRun {
@@ -218,49 +164,7 @@ export default function HodWelcomeTransition({ onComplete }) {
         }
       `}</style>
 
-      {/* Soft Flowing Orange Wave (Top-Left) */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          top: '-18%',
-          left: '-14%',
-          width: '62vw',
-          height: '62vw',
-          maxWidth: '760px',
-          maxHeight: '760px',
-          borderRadius: '50%',
-          background:
-            'radial-gradient(circle, rgba(249, 115, 22, 0.55) 0%, rgba(251, 146, 60, 0.28) 45%, rgba(255, 255, 255, 0) 74%)',
-          filter: 'blur(34px)',
-          animation: 'hodOrangeWaveA 3.8s ease-in-out infinite',
-          pointerEvents: 'none',
-          zIndex: 0
-        }}
-      />
-
-      {/* Soft Flowing Orange Wave (Bottom-Right) */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          bottom: '-18%',
-          right: '-14%',
-          width: '62vw',
-          height: '62vw',
-          maxWidth: '760px',
-          maxHeight: '760px',
-          borderRadius: '50%',
-          background:
-            'radial-gradient(circle, rgba(234, 88, 12, 0.55) 0%, rgba(194, 65, 12, 0.28) 45%, rgba(255, 255, 255, 0) 74%)',
-          filter: 'blur(34px)',
-          animation: 'hodOrangeWaveB 3.8s ease-in-out infinite',
-          pointerEvents: 'none',
-          zIndex: 0
-        }}
-      />
-
-      {/* Top & Bottom Orange · White · Orange Ceremonial Ribbons */}
+      {/* Top & Bottom Orange Border Bars */}
       <div
         aria-hidden="true"
         style={{
@@ -268,10 +172,10 @@ export default function HodWelcomeTransition({ onComplete }) {
           top: 0,
           left: 0,
           right: 0,
-          height: '6px',
-          background: 'linear-gradient(90deg, #c2410c 0%, #f97316 25%, #ffffff 50%, #f97316 75%, #c2410c 100%)',
+          height: '5px',
+          background: 'linear-gradient(90deg, #c2410c 0%, #f97316 35%, #fdba74 50%, #f97316 65%, #c2410c 100%)',
           backgroundSize: '200% 100%',
-          animation: 'hodRibbonFlow 2.8s ease-in-out infinite',
+          animation: 'hodRibbonFlow 3s ease-in-out infinite',
           zIndex: 3
         }}
       />
@@ -282,15 +186,40 @@ export default function HodWelcomeTransition({ onComplete }) {
           bottom: 0,
           left: 0,
           right: 0,
-          height: '6px',
-          background: 'linear-gradient(90deg, #c2410c 0%, #f97316 25%, #ffffff 50%, #f97316 75%, #c2410c 100%)',
+          height: '5px',
+          background: 'linear-gradient(90deg, #c2410c 0%, #f97316 35%, #fdba74 50%, #f97316 65%, #c2410c 100%)',
           backgroundSize: '200% 100%',
-          animation: 'hodRibbonFlow 2.8s ease-in-out infinite',
+          animation: 'hodRibbonFlow 3s ease-in-out infinite',
           zIndex: 3
         }}
       />
 
-      {/* Crisp White Executive Honor Plaque */}
+      {/* Formal Outer & Inner Orange Border Frames on White Background */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: '16px',
+          borderRadius: '20px',
+          border: '2.5px solid #ea580c',
+          animation: 'hodOrangeBorderPulse 3.2s ease-in-out infinite',
+          pointerEvents: 'none',
+          zIndex: 1
+        }}
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: '24px',
+          borderRadius: '14px',
+          border: '1px solid rgba(249, 115, 22, 0.35)',
+          pointerEvents: 'none',
+          zIndex: 1
+        }}
+      />
+
+      {/* Central Content on Clean White Background */}
       <div
         style={{
           position: 'relative',
@@ -302,56 +231,37 @@ export default function HodWelcomeTransition({ onComplete }) {
           maxWidth: '840px',
           width: '100%',
           margin: '0 auto',
-          padding: 'clamp(26px, 4vw, 44px) clamp(20px, 4vw, 48px)',
-          borderRadius: '26px',
-          background: 'rgba(255, 255, 255, 0.94)',
-          backdropFilter: 'blur(18px)',
-          WebkitBackdropFilter: 'blur(18px)',
-          animation: 'hodCardHaloCycle 3.2s ease-in-out infinite'
+          padding: '28px 24px'
         }}
       >
-        {/* Top Ornamental Orange · White · Orange Strip */}
-        <div
-          aria-hidden="true"
-          style={{
-            width: '120px',
-            height: '4px',
-            borderRadius: '999px',
-            background: 'linear-gradient(90deg, #ea580c 0%, #ffffff 50%, #ea580c 100%)',
-            backgroundSize: '200% 100%',
-            animation: 'hodRibbonFlow 2.6s ease-in-out infinite',
-            marginBottom: '20px',
-            boxShadow: '0 2px 8px rgba(234, 88, 12, 0.2)'
-          }}
-        />
-
-        {/* Institution & Department Crest Pill */}
+        {/* Institution & Department Pill with Orange Border */}
         <div
           style={{
             animation:
-              'hodBadgeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both, hodBadgeColorCycle 3.2s ease-in-out infinite',
+              'hodBadgeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both, hodOrangeBorderPulse 3.2s ease-in-out infinite',
             display: 'inline-flex',
             alignItems: 'center',
             flexWrap: 'wrap',
             justifyContent: 'center',
             gap: '8px',
-            border: '1.5px solid rgba(234, 88, 12, 0.5)',
+            background: '#ffffff',
+            border: '1.5px solid #ea580c',
             padding: '7px 20px',
             borderRadius: '999px',
-            color: '#9a3412',
+            color: '#c2410c',
             fontSize: '0.78rem',
             fontWeight: 800,
-            letterSpacing: '0.09em',
+            letterSpacing: '0.08em',
             textTransform: 'uppercase',
             marginBottom: '22px'
           }}
         >
           <span>🏛️ Srinivasa Ramanujan Institute of Technology</span>
-          <span style={{ opacity: 0.5 }}>•</span>
+          <span style={{ opacity: 0.45 }}>•</span>
           <span>CSE Department</span>
         </div>
 
-        {/* Respectful Ceremonial Orange & White Halo + Salute */}
+        {/* Orange Honor Ring + Salute on White */}
         <div
           style={{
             position: 'relative',
@@ -359,25 +269,10 @@ export default function HodWelcomeTransition({ onComplete }) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: '176px',
-            height: '176px'
+            width: '172px',
+            height: '172px'
           }}
         >
-          {/* Soft Orange & White Glow Behind Salute */}
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: '2px',
-              borderRadius: '50%',
-              background:
-                'radial-gradient(circle, rgba(255, 255, 255, 0.95) 28%, rgba(251, 146, 60, 0.36) 60%, rgba(234, 88, 12, 0.24) 84%, transparent 100%)',
-              filter: 'blur(10px)',
-              pointerEvents: 'none'
-            }}
-          />
-
-          {/* Outer Rotating Orange-White Honor Ring */}
           <svg
             aria-hidden="true"
             viewBox="0 0 180 180"
@@ -386,41 +281,7 @@ export default function HodWelcomeTransition({ onComplete }) {
               inset: 0,
               width: '100%',
               height: '100%',
-              animation: 'hodHonorRingSpin 8s linear infinite',
-              pointerEvents: 'none'
-            }}
-          >
-            <defs>
-              <linearGradient id="hodOrangeRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#c2410c" stopOpacity="1" />
-                <stop offset="48%" stopColor="#ffedd5" stopOpacity="0.95" />
-                <stop offset="100%" stopColor="#f97316" stopOpacity="1" />
-              </linearGradient>
-            </defs>
-            <circle
-              cx="90"
-              cy="90"
-              r="84"
-              fill="none"
-              stroke="url(#hodOrangeRingGrad)"
-              strokeWidth="3.2"
-              strokeDasharray="24 8 6 8"
-              strokeLinecap="round"
-            />
-            <circle cx="90" cy="6" r="4" fill="#ea580c" />
-            <circle cx="90" cy="174" r="4" fill="#fb923c" />
-          </svg>
-
-          {/* Inner Counter-Rotating Precision Ring */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 180 180"
-            style={{
-              position: 'absolute',
-              inset: '12px',
-              width: 'calc(100% - 24px)',
-              height: 'calc(100% - 24px)',
-              animation: 'hodHonorRingCounter 6s linear infinite',
+              animation: 'hodHonorRingSpin 10s linear infinite',
               pointerEvents: 'none'
             }}
           >
@@ -429,11 +290,14 @@ export default function HodWelcomeTransition({ onComplete }) {
               cy="90"
               r="84"
               fill="none"
-              stroke="rgba(234, 88, 12, 0.42)"
-              strokeWidth="1.8"
-              strokeDasharray="6 10"
+              stroke="#ea580c"
+              strokeOpacity="0.75"
+              strokeWidth="2.5"
+              strokeDasharray="22 8 6 8"
               strokeLinecap="round"
             />
+            <circle cx="90" cy="6" r="3.5" fill="#c2410c" />
+            <circle cx="90" cy="174" r="3.5" fill="#fb923c" />
           </svg>
 
           {/* Popping Salute Icon */}
@@ -450,8 +314,8 @@ export default function HodWelcomeTransition({ onComplete }) {
             <div
               style={{
                 animation: 'hodFloatGentle 3s ease-in-out 1s infinite',
-                width: '122px',
-                height: '122px',
+                width: '124px',
+                height: '124px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -472,16 +336,16 @@ export default function HodWelcomeTransition({ onComplete }) {
                   height: '100%',
                   objectFit: 'contain',
                   background: 'transparent',
-                  filter: 'drop-shadow(0 10px 20px rgba(194, 65, 12, 0.25))'
+                  filter: 'drop-shadow(0 10px 20px rgba(234, 88, 12, 0.22))'
                 }}
               />
               <span
                 style={{
                   display: 'none',
-                  fontSize: '94px',
+                  fontSize: '96px',
                   lineHeight: 1,
                   userSelect: 'none',
-                  filter: 'drop-shadow(0 10px 20px rgba(194, 65, 12, 0.25))'
+                  filter: 'drop-shadow(0 10px 20px rgba(234, 88, 12, 0.22))'
                 }}
               >
                 🫡
@@ -493,13 +357,12 @@ export default function HodWelcomeTransition({ onComplete }) {
         {/* Respectful Micro-Header */}
         <span
           style={{
-            animation: 'hodBadgeIn 0.6s ease 0.25s both',
-            fontSize: '0.74rem',
+            animation: 'hodBadgeIn 0.6s ease 0.22s both',
+            fontSize: '0.72rem',
             fontWeight: 800,
             letterSpacing: '0.2em',
             textTransform: 'uppercase',
-            color: '#9a3412',
-            opacity: 0.85,
+            color: '#c2410c',
             marginBottom: '10px'
           }}
         >
@@ -558,17 +421,16 @@ export default function HodWelcomeTransition({ onComplete }) {
           })}
         </h1>
 
-        {/* Ornamental Flowing Orange · White · Orange Divider */}
+        {/* Clean Orange Divider */}
         <div
           aria-hidden="true"
           style={{
-            height: '3.5px',
+            height: '3px',
             borderRadius: '999px',
-            background: 'linear-gradient(90deg, #c2410c 0%, #f97316 28%, #ffffff 50%, #f97316 72%, #c2410c 100%)',
+            background: 'linear-gradient(90deg, #c2410c 0%, #f97316 50%, #c2410c 100%)',
             backgroundSize: '200% 100%',
             animation: 'hodDividerExpand 0.7s ease 0.45s both, hodRibbonFlow 2.6s ease-in-out infinite',
-            marginBottom: '14px',
-            boxShadow: '0 1px 6px rgba(234, 88, 12, 0.16)'
+            marginBottom: '14px'
           }}
         />
 
@@ -576,8 +438,8 @@ export default function HodWelcomeTransition({ onComplete }) {
         <div
           style={{
             fontSize: 'clamp(0.95rem, 1.9vw, 1.15rem)',
-            fontWeight: 700,
-            color: '#334155',
+            fontWeight: 600,
+            color: '#475569',
             letterSpacing: '0.015em',
             margin: '0 0 24px 0',
             display: 'flex',
@@ -602,7 +464,7 @@ export default function HodWelcomeTransition({ onComplete }) {
                     style={{
                       display: 'inline-block',
                       animation: `hodSubLetterPop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) ${delay}s both`,
-                      color: '#334155'
+                      color: '#475569'
                     }}
                   >
                     {char}
@@ -613,24 +475,24 @@ export default function HodWelcomeTransition({ onComplete }) {
           ))}
         </div>
 
-        {/* Orange & White Smooth Progress Bar */}
+        {/* Orange Progress Bar */}
         <div
           style={{
-            width: '280px',
-            height: '6px',
-            background: 'rgba(255, 237, 213, 0.95)',
+            width: '260px',
+            height: '5px',
+            background: '#ffedd5',
             borderRadius: '999px',
             overflow: 'hidden',
-            boxShadow: 'inset 0 1px 2px rgba(154, 52, 18, 0.12)'
+            border: '1px solid rgba(234, 88, 12, 0.25)'
           }}
         >
           <div
             style={{
               height: '100%',
-              background: 'linear-gradient(90deg, #c2410c 0%, #f97316 32%, #ffffff 50%, #f97316 68%, #c2410c 100%)',
+              background: 'linear-gradient(90deg, #c2410c, #f97316, #fb923c)',
               backgroundSize: '200% 100%',
               borderRadius: '999px',
-              animation: 'hodProgressRun 3.8s linear forwards, hodRibbonFlow 2s ease-in-out infinite'
+              animation: 'hodProgressRun 3.6s linear forwards, hodRibbonFlow 2s ease-in-out infinite'
             }}
           />
         </div>

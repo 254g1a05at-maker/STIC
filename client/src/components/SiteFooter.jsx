@@ -1,9 +1,8 @@
 import React from 'react';
-import VaVskLiveLogo from './VaVskLiveLogo';
 
 /**
- * Shared footer displaying developer credits with animated cyan/purple glows,
- * the live revolving crimson VA × VSK medallion, and STIC copyright notice.
+ * Shared compact footer displaying handwritten animated creator credits
+ * (cyan glow for Vazeer Aman, purple glow for Sai Venkata Krutheek) and STIC copyright.
  */
 export default function SiteFooter({ compact = false }) {
   return (
@@ -13,15 +12,12 @@ export default function SiteFooter({ compact = false }) {
         <p className="site-footer-title">Designed &amp; Developed by</p>
         <p className="site-footer-names">
           <span className="creator-name creator-cyan">Vazeer Aman</span>
-          <span className="creator-amp"> &amp; </span>
+          <span className="creator-amp">&amp;</span>
           <span className="creator-name creator-purple">Sai Venkata Krutheek</span>
         </p>
       </div>
 
-      <div className="site-footer-bottom">
-        <VaVskLiveLogo size={compact ? 34 : 42} compact={compact} />
-        <p className="site-footer-copy">© 2026 STIC – SRIT. All Rights Reserved.</p>
-      </div>
+      <p className="site-footer-copy">© 2026 STIC – SRIT. All Rights Reserved.</p>
     </footer>
   );
 }

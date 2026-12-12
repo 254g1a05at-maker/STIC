@@ -3305,45 +3305,187 @@ button, input, select, textarea {
   display: none !important;
 }
 
-/* Global App & Login Footer */
-.app-footer {
+/* Global App & Login Footer with Animated Developer Credits */
+.site-footer {
   margin-top: auto;
-  padding: 14px 28px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  color: var(--text-subtle);
-  font-size: 0.8rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-
-.mode-mobile .app-footer {
-  justify-content: center;
-  text-align: center;
-  padding: 14px 16px;
-}
-
-.app-footer p,
-.login-footer p {
-  margin: 0;
-}
-
-.login-footer {
-  margin-top: 18px;
-  padding-top: 14px;
+  padding: 22px 28px 20px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
   text-align: center;
+  gap: 14px;
   color: var(--text-subtle);
-  font-size: 0.76rem;
+}
+
+.site-footer.is-compact {
+  margin-top: 20px;
+  padding: 16px 4px 2px;
+  gap: 10px;
+}
+
+.mode-mobile .site-footer {
+  padding: 18px 16px;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.site-footer-credits {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.site-footer-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  opacity: 0.88;
+}
+
+.site-footer.is-compact .site-footer-kicker {
+  font-size: 0.62rem;
+}
+
+.site-footer-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.site-footer.is-compact .site-footer-title {
+  font-size: 0.88rem;
+}
+
+.site-footer-names {
+  font-size: 1.18rem;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.site-footer.is-compact .site-footer-names {
+  font-size: 0.96rem;
+}
+
+.creator-amp {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.creator-name {
+  display: inline-block;
+  font-weight: 800;
+  transition: color 0.6s ease, text-shadow 0.6s ease;
+}
+
+/* Vazeer Aman – Smooth Animated Cyan Glow (crisp & visible in dark mode) */
+.creator-cyan {
+  color: #67e8f9;
+  animation: creatorCyanGlow 4.2s ease-in-out infinite;
+}
+
+/* Sai Venkata Krutheek – Smooth Animated Purple Glow (crisp & visible in dark mode) */
+.creator-purple {
+  color: #d8b4fe;
+  animation: creatorPurpleGlow 4.2s ease-in-out infinite;
+  animation-delay: -2.1s;
+}
+
+[data-theme="light"] .creator-cyan {
+  color: #0284c7;
+  animation: creatorCyanGlowLight 4.2s ease-in-out infinite;
+}
+
+[data-theme="light"] .creator-purple {
+  color: #7e22ce;
+  animation: creatorPurpleGlowLight 4.2s ease-in-out infinite;
+  animation-delay: -2.1s;
+}
+
+.site-footer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.site-footer.is-compact .site-footer-bottom {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.site-footer-copy {
+  font-size: 0.78rem;
   font-weight: 500;
+  color: var(--text-subtle);
+  letter-spacing: 0.01em;
+}
+
+.site-footer.is-compact .site-footer-copy {
+  font-size: 0.73rem;
+}
+
+@keyframes creatorCyanGlow {
+  0%, 100% {
+    color: #cffafe;
+    text-shadow:
+      0 0 6px rgba(34, 211, 238, 0.55),
+      0 0 14px rgba(6, 182, 212, 0.38);
+  }
+  50% {
+    color: #22d3ee;
+    text-shadow:
+      0 0 10px rgba(103, 232, 249, 0.85),
+      0 0 22px rgba(6, 182, 212, 0.65),
+      0 0 32px rgba(56, 189, 248, 0.35);
+  }
+}
+
+@keyframes creatorPurpleGlow {
+  0%, 100% {
+    color: #f3e8ff;
+    text-shadow:
+      0 0 6px rgba(192, 132, 252, 0.55),
+      0 0 14px rgba(168, 85, 247, 0.38);
+  }
+  50% {
+    color: #c084fc;
+    text-shadow:
+      0 0 10px rgba(216, 180, 254, 0.85),
+      0 0 22px rgba(168, 85, 247, 0.65),
+      0 0 32px rgba(139, 92, 246, 0.35);
+  }
+}
+
+@keyframes creatorCyanGlowLight {
+  0%, 100% {
+    color: #0e7490;
+    text-shadow: 0 0 8px rgba(6, 182, 212, 0.22);
+  }
+  50% {
+    color: #0284c7;
+    text-shadow: 0 0 14px rgba(14, 165, 233, 0.42);
+  }
+}
+
+@keyframes creatorPurpleGlowLight {
+  0%, 100% {
+    color: #6b21a8;
+    text-shadow: 0 0 8px rgba(168, 85, 247, 0.22);
+  }
+  50% {
+    color: #9333ea;
+    text-shadow: 0 0 14px rgba(168, 85, 247, 0.42);
+  }
 }
 
 /* ==========================================================================

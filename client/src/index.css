@@ -283,6 +283,8 @@ button, input, select, textarea {
   align-items: center;
   gap: 14px;
   border-bottom: 1px solid var(--border-subtle);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .brand-logo-icon {

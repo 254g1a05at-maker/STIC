@@ -6,17 +6,24 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
  */
 export default function HodWelcomeTransition({ onComplete }) {
   const [isExiting, setIsExiting] = useState(false);
+  const isExitingRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
   const autoExitRef = useRef(null);
   const exitTimeoutRef = useRef(null);
 
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
   const handleExit = useCallback(() => {
-    if (isExiting) return;
+    if (isExitingRef.current) return;
+    isExitingRef.current = true;
     setIsExiting(true);
     if (autoExitRef.current) clearTimeout(autoExitRef.current);
     exitTimeoutRef.current = setTimeout(() => {
-      if (onComplete) onComplete();
+      if (onCompleteRef.current) onCompleteRef.current();
     }, 600);
-  }, [isExiting, onComplete]);
+  }, []);
 
   useEffect(() => {
     autoExitRef.current = setTimeout(() => {
@@ -46,6 +53,7 @@ export default function HodWelcomeTransition({ onComplete }) {
         alignItems: 'center',
         justifyContent: 'center',
         cursor: 'pointer',
+        pointerEvents: isExiting ? 'none' : 'auto',
         overflow: 'hidden',
         userSelect: 'none',
         opacity: isExiting ? 0 : 1,

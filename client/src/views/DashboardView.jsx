@@ -31,8 +31,7 @@ import {
   FileText,
   Bot,
   Copy,
-  Check,
-  KeyRound
+  Check
 } from 'lucide-react';
 import {
   Chart as ChartJS,
@@ -74,9 +73,6 @@ export default function DashboardView({
   const [evalError, setEvalError] = useState('');
   const [evalLoading, setEvalLoading] = useState(false);
   const [copiedAiSummary, setCopiedAiSummary] = useState(false);
-  const [showKeySetup, setShowKeySetup] = useState(false);
-  const [apiKeyDraft, setApiKeyDraft] = useState('');
-  const [savingKey, setSavingKey] = useState(false);
   const [liveFinance, setLiveFinance] = useState(null);
 
   const handleEvaluateWithSticAi = async () => {
@@ -94,33 +90,8 @@ export default function DashboardView({
       setEvaluationResult(res.data);
     } catch (err) {
       setEvalError(err.message || 'Stic AI could not evaluate this summary.');
-      if (err.message && err.message.toLowerCase().includes('key')) {
-        setShowKeySetup(true);
-      }
     } finally {
       setEvalLoading(false);
-    }
-  };
-
-  const handleSaveAiKey = async (e) => {
-    e.preventDefault();
-    if (!apiKeyDraft.trim().startsWith('sk-')) {
-      setEvalError('API key must start with sk-...');
-      return;
-    }
-    try {
-      setSavingKey(true);
-      await api.configureAiKey(apiKeyDraft.trim());
-      setApiKeyDraft('');
-      setShowKeySetup(false);
-      setEvalError('');
-      if (eventSummaryInput.trim().length >= 10) {
-        await handleEvaluateWithSticAi();
-      }
-    } catch (err) {
-      setEvalError(err.message);
-    } finally {
-      setSavingKey(false);
     }
   };
 
@@ -1267,7 +1238,7 @@ export default function DashboardView({
                       padding: '2px 9px'
                     }}
                   >
-                    ChatGPT Powered
+                    STIC - AI
                   </span>
                 </div>
                 <p style={{ margin: '3px 0 0 0', fontSize: '0.8rem', color: 'var(--text-subtle)' }}>
@@ -1275,47 +1246,9 @@ export default function DashboardView({
                 </p>
               </div>
             </div>
-
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => setShowKeySetup((p) => !p)}
-              style={{ borderColor: '#ea580c', color: '#ea580c' }}
-            >
-              <KeyRound size={14} />
-              <span>{showKeySetup ? 'Hide API Config' : 'Configure Stic AI'}</span>
-            </button>
           </div>
 
           <div className="card-body" style={{ padding: '26px 28px' }}>
-            {showKeySetup && (
-              <form
-                onSubmit={handleSaveAiKey}
-                style={{
-                  marginBottom: '20px',
-                  padding: '16px 18px',
-                  borderRadius: '12px',
-                  border: '1.5px solid #ea580c',
-                  background: 'rgba(234, 88, 12, 0.06)',
-                  display: 'flex',
-                  gap: '10px',
-                  alignItems: 'center',
-                  flexWrap: 'wrap'
-                }}
-              >
-                <input
-                  type="password"
-                  className="form-input"
-                  placeholder="Paste OpenAI API Key (sk-proj-...)"
-                  value={apiKeyDraft}
-                  onChange={(e) => setApiKeyDraft(e.target.value)}
-                  style={{ flex: 1, minWidth: '240px', borderColor: '#ea580c' }}
-                />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={savingKey}>
-                  {savingKey ? 'Saving...' : 'Activate Stic AI Key'}
-                </button>
-              </form>
-            )}
 
             {/* Redesigned Input Box */}
             <div style={{ marginBottom: '20px' }}>

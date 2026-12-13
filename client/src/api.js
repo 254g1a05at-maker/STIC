@@ -2119,12 +2119,12 @@ export const api = {
       method: 'DELETE'
     }),
 
-  // Stic AI (OpenAI ChatGPT Integration)
+  // Stic AI (OpenAI ChatGPT Integration — key protected strictly server-side)
   getAiStatus: () => request('/ai/status'),
-  configureAiKey: (apiKey) =>
-    request('/ai/config', {
+  chatWithSticAi: (payload) =>
+    request('/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ api_key: apiKey })
+      body: JSON.stringify(payload)
     }),
   evaluateEventWithSticAi: (payload) =>
     request('/ai/evaluate-event', {

@@ -6,6 +6,7 @@ import TopHeader from './components/TopHeader';
 import MobileBottomNav from './components/MobileBottomNav';
 import Toast from './components/Toast';
 import SiteFooter from './components/SiteFooter';
+import SticAiBot from './components/SticAiBot';
 
 import LoginView from './views/LoginView';
 
@@ -546,6 +547,14 @@ export default function App() {
           <span>{isMobile ? 'Desktop View' : 'Mobile View'}</span>
         </button>
       </aside>
+
+      {/* Floating STIC - AI Chat Bot (waves hand every 3 mins when idle) */}
+      <SticAiBot
+        currentView={currentView}
+        selectedProgramId={selectedProgramId}
+        currentUser={currentUser}
+        isMobile={isMobile}
+      />
 
       {/* Global Toast Stack */}
       <Toast toasts={toasts} onDismiss={dismissToast} />

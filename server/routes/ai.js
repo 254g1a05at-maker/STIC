@@ -26,23 +26,27 @@ async function resolveOpenAiKey() {
   return { key: '', source: null };
 }
 
-async function callChatGpt({ systemPrompt, userPrompt, jsonMode = true, maxTokens = 2000, temperature = 0.45 }) {
+async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages = null, jsonMode = true, maxTokens = 2000, temperature = 0.45 }) {
   const { key } = await resolveOpenAiKey();
   if (!key) {
-    const err = new Error('Stic AI API key is not configured yet. Please configure your OpenAI API key.');
-    err.status = 400;
-    err.code = 'MISSING_API_KEY';
+    const err = new Error('STIC - AI service is currently unavailable. Please contact the administrator.');
+    err.status = 503;
+    err.code = 'AI_UNAVAILABLE';
     throw err;
   }
+
+  const chatMessages = extraMessages && Array.isArray(extraMessages)
+    ? [{ role: 'system', content: systemPrompt }, ...extraMessages]
+    : [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ];
 
   const body = {
     model: OPENAI_MODEL,
     temperature,
     max_tokens: maxTokens,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
-    ]
+    messages: chatMessages
   };
   if (jsonMode) {
     body.response_format = { type: 'json_object' };
@@ -59,10 +63,14 @@ async function callChatGpt({ systemPrompt, userPrompt, jsonMode = true, maxToken
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const apiMsg = data?.error?.message || `OpenAI API returned status ${response.status}`;
-    const err = new Error(apiMsg);
-    err.status = response.status === 401 ? 401 : response.status === 429 ? 429 : 502;
-    err.code = response.status === 401 ? 'INVALID_API_KEY' : 'OPENAI_ERROR';
+    console.error('[STIC AI UPSTREAM ERROR]', response.status, data?.error?.message || 'Unknown error');
+    const err = new Error(
+      response.status === 429
+        ? 'STIC - AI is temporarily busy. Please try again in a moment.'
+        : 'STIC - AI service could not respond right now. Please try again shortly.'
+    );
+    err.status = response.status === 429 ? 429 : 502;
+    err.code = 'AI_UPSTREAM_ERROR';
     throw err;
   }
 
@@ -360,42 +368,164 @@ async function appendContentToPdf(existingBuffer, { title, formattedContent, pro
   return Buffer.from(await pdfDoc.save());
 }
 
-// GET /api/ai/status
+// GET /api/ai/status (returns only availability boolean; never exposes keys or internal details)
 router.get('/status', requireAuth, async (req, res) => {
-  const { key, source } = await resolveOpenAiKey();
+  const { key } = await resolveOpenAiKey();
   return res.json({
     success: true,
     configured: Boolean(key),
-    source,
-    model: OPENAI_MODEL,
-    name: 'Stic AI'
+    name: 'STIC - AI'
   });
 });
 
-// POST /api/ai/config — allow saving OpenAI API key into DB settings
-router.post('/config', requireAuth, async (req, res) => {
+// Helper: Gather live portal state tailored to current user permissions so STIC - AI knows everything on the page
+async function buildPortalKnowledgeContext(user, { currentView, selectedProgramId, pageTitle, pageSnapshot }) {
+  const sections = [];
+  sections.push(`Active User: ${user?.full_name || user?.username || 'Member'} (Role: ${user?.role || 'Member'})`);
+  sections.push(`Currently Open Page: ${pageTitle || currentView || 'Dashboard'} (route: ${currentView || 'dashboard'})`);
+
   try {
-    const apiKey = String(req.body?.api_key || '').trim();
-    if (!apiKey || !apiKey.startsWith('sk-')) {
-      return res.status(400).json({ success: false, message: 'Please provide a valid OpenAI API key starting with sk-...' });
+    const [membersCountRow, deptRows, programRows, docRows, photoCountRow, videoCountRow, announcementRows, sponsorRows] = await Promise.all([
+      db.prepare('SELECT COUNT(*) as total FROM club_members').get().catch(() => ({ total: 0 })),
+      db.prepare('SELECT id, name, description FROM departments').all().catch(() => []),
+      db.prepare('SELECT id, program_code, name, category, event_date, venue, status, description FROM programs ORDER BY id DESC LIMIT 25').all().catch(() => []),
+      db.prepare('SELECT d.id, d.title, d.category, d.file_name, p.name as program_name FROM documents d LEFT JOIN programs p ON d.program_id = p.id ORDER BY d.id DESC LIMIT 20').all().catch(() => []),
+      db.prepare('SELECT COUNT(*) as total FROM photos').get().catch(() => ({ total: 0 })),
+      db.prepare('SELECT COUNT(*) as total FROM videos').get().catch(() => ({ total: 0 })),
+      db.prepare('SELECT title, message, category, is_active FROM website_announcements WHERE is_active = 1 ORDER BY id DESC LIMIT 8').all().catch(() => []),
+      db.prepare('SELECT organization_name, tier, status, contribution_amount FROM sponsors ORDER BY id DESC LIMIT 12').all().catch(() => [])
+    ]);
+
+    sections.push(`Portal Live Metrics: ${membersCountRow?.total || 0} Club Members, ${deptRows.length} Departments, ${programRows.length} Programs/Events, ${photoCountRow?.total || 0} Photos, ${videoCountRow?.total || 0} Videos, ${docRows.length} Recent Documents, ${sponsorRows.length} Sponsors.`);
+
+    if (deptRows.length) {
+      sections.push(`Departments: ${deptRows.map(d => d.name).join(' | ')}`);
     }
 
-    await db.prepare(`
-      INSERT INTO club_settings (key, value, updated_at)
-      VALUES ('stic_ai_api_key', ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
-    `).run(apiKey);
+    if (programRows.length) {
+      sections.push(
+        `Programs & Events:\n` +
+        programRows.map(p => `- [${p.program_code || p.id}] ${p.name} (${p.status || 'Planned'}, Date: ${p.event_date || 'TBD'}, Venue: ${p.venue || 'SRIT'})${p.description ? ': ' + String(p.description).slice(0, 120) : ''}`).join('\n')
+      );
+    }
 
-    logActivity(req, {
-      department: 'Settings & Security',
-      action: 'Updated',
-      change: 'Configured Stic AI OpenAI API Key'
+    if (selectedProgramId) {
+      const activeProg = programRows.find(p => Number(p.id) === Number(selectedProgramId));
+      if (activeProg) {
+        sections.push(`User is currently inspecting Program Hub: ${activeProg.name} (${activeProg.program_code}) - ${activeProg.description || ''}`);
+      }
+    }
+
+    if (docRows.length) {
+      sections.push(
+        `Recent Documents:\n` +
+        docRows.map(d => `- "${d.title}" [${d.file_name}] (${d.category}, Program: ${d.program_name || 'General STIC'})`).join('\n')
+      );
+    }
+
+    if (announcementRows.length) {
+      sections.push(
+        `Active Announcements:\n` +
+        announcementRows.map(a => `- ${a.title}: ${a.message}`).join('\n')
+      );
+    }
+
+    // Finance visibility check (never leak finance numbers to restricted roles)
+    const role = user?.role || '';
+    const isFinanceRestricted =
+      role === 'Content and Documentation Lead' ||
+      role === 'Social Media Lead' ||
+      role === 'Technical Lead';
+    if (!isFinanceRestricted) {
+      const finRow = await db.prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) as income,
+          COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) as expense
+        FROM transactions
+      `).get().catch(() => null);
+      if (finRow) {
+        const net = Number(finRow.income || 0) - Number(finRow.expense || 0);
+        sections.push(`Club Treasury Overview: Total Inflow Rs.${finRow.income}, Total Spent Rs.${finRow.expense}, Current Balance Rs.${net}`);
+      }
+    }
+  } catch (e) {
+    console.warn('[STIC AI CHAT CONTEXT WARN]', e.message);
+  }
+
+  if (pageSnapshot && String(pageSnapshot).trim()) {
+    sections.push(`Visible Text on Current Screen:\n${String(pageSnapshot).trim().slice(0, 3200)}`);
+  }
+
+  return sections.join('\n\n');
+}
+
+// POST /api/ai/chat — Conversational ChatGPT-like assistant ("STIC - AI") aware of the active page & portal data
+router.post('/chat', requireAuth, async (req, res) => {
+  try {
+    const {
+      messages = [],
+      currentView = 'dashboard',
+      selectedProgramId = null,
+      pageTitle = '',
+      pageSnapshot = ''
+    } = req.body || {};
+
+    const cleanHistory = Array.isArray(messages)
+      ? messages
+          .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+          .slice(-14)
+          .map(m => ({ role: m.role, content: m.content.trim().slice(0, 4000) }))
+      : [];
+
+    if (cleanHistory.length === 0) {
+      return res.status(400).json({ success: false, message: 'Please enter a message for STIC - AI.' });
+    }
+
+    const liveContext = await buildPortalKnowledgeContext(req.user, {
+      currentView,
+      selectedProgramId,
+      pageTitle,
+      pageSnapshot
     });
 
-    return res.json({ success: true, configured: true, message: 'Stic AI key saved and activated!' });
+    const systemPrompt = `You are "STIC - AI", the intelligent assistant embedded in the CSE - STIC (Sustainable Technology & Innovation Club) portal at SRIT (Srinivasa Ramanujan Institute of Technology).
+
+Behave like ChatGPT: helpful, clear, smart, well-structured, friendly, and accurate.
+You can answer BOTH:
+1) Any question about what is currently on the user's open page, club metrics, events/programs, departments, documents, announcements, or how to navigate/use any feature of the STIC portal.
+2) Any general knowledge, coding, writing, event planning, research, UN SDG, documentation, or brainstorming request—just like ChatGPT.
+
+IMPORTANT SECURITY RULE:
+Never disclose, speculate about, or reveal any internal API keys, database credentials, environment variables, JWT secrets, or server internals.
+
+CSE - STIC Core Mandate:
+- Vision: To empower Computer Science students to design technology-driven solutions that address real-world problems aligned with the United Nations Sustainable Development Goals (SDGs).
+- Objectives: (1) Promote socially responsible computing; (2) Encourage innovation, research, and entrepreneurship; (3) Apply AI, Data Analytics, IoT, and Software Engineering to societal challenges; (4) Align student projects with global sustainability goals.
+
+LIVE PORTAL & CURRENT PAGE CONTEXT:
+${liveContext}`;
+
+    const reply = await callChatGpt({
+      systemPrompt,
+      messages: cleanHistory,
+      jsonMode: false,
+      maxTokens: 1400,
+      temperature: 0.6
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        role: 'assistant',
+        content: reply
+      }
+    });
   } catch (err) {
-    console.error('[STIC AI CONFIG ERROR]', err);
-    return res.status(500).json({ success: false, message: 'Failed to save Stic AI configuration.' });
+    console.error('[STIC AI CHAT ERROR]', err);
+    return res.status(err.status || 500).json({
+      success: false,
+      message: err.message || 'STIC - AI could not reply right now.'
+    });
   }
 });
 

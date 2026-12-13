@@ -12,7 +12,11 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const rows = await db.prepare('SELECT key, value FROM club_settings').all();
     const settings = {};
-    rows.forEach(r => { settings[r.key] = r.value; });
+    rows.forEach(r => {
+      if (!/api_key|secret|token|password/i.test(r.key)) {
+        settings[r.key] = r.value;
+      }
+    });
 
     // Count demo records
     const demoMembers = (await db.prepare('SELECT COUNT(*) as count FROM club_members WHERE is_demo = 1').get()).count;
@@ -80,7 +84,11 @@ router.put('/', requireAuth, upload.single('club_logo'), async (req, res) => {
 
     const rows = await db.prepare('SELECT key, value FROM club_settings').all();
     const settings = {};
-    rows.forEach(r => { settings[r.key] = r.value; });
+    rows.forEach(r => {
+      if (!/api_key|secret|token|password/i.test(r.key)) {
+        settings[r.key] = r.value;
+      }
+    });
 
     return res.json({
       success: true,
@@ -320,7 +328,8 @@ router.get('/backup', requireAuth, checkPermission('manage_system_security'), as
     const transactions = await db.prepare('SELECT * FROM transactions').all();
     const sponsors = await db.prepare('SELECT * FROM sponsors').all();
     const social = await db.prepare('SELECT * FROM social_media_posts').all();
-    const settings = await db.prepare('SELECT * FROM club_settings').all();
+    const rawSettings = await db.prepare('SELECT * FROM club_settings').all();
+    const settings = rawSettings.filter(r => !/api_key|secret|token|password/i.test(r.key));
     const auditLogs = await db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 500').all();
 
     const backupData = {

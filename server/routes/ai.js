@@ -12,23 +12,51 @@ const { upload, saveBufferFile } = require('../upload');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+const GEMINI_MODEL = 'gemini-2.5-flash';
 
-async function resolveOpenAiKey() {
-  const envKey = (process.env.OPENAI_API_KEY || '').trim();
-  if (envKey) return { key: envKey, source: 'environment' };
-  try {
-    const row = await db.prepare("SELECT value FROM club_settings WHERE key = 'stic_ai_api_key'").get();
-    const dbKey = row?.value ? String(row.value).trim() : '';
-    if (dbKey) return { key: dbKey, source: 'database' };
-  } catch (err) {
-    console.warn('[STIC AI] Failed reading DB key:', err.message);
+async function resolveAiProviders() {
+  const providers = [];
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  let openAiKey = (process.env.OPENAI_API_KEY || '').trim();
+
+  if (!openAiKey) {
+    try {
+      const row = await db.prepare("SELECT value FROM club_settings WHERE key = 'stic_ai_api_key'").get();
+      if (row?.value) openAiKey = String(row.value).trim();
+    } catch (err) {
+      console.warn('[STIC AI] Failed reading DB key:', err.message);
+    }
   }
-  return { key: '', source: null };
+
+  // Prefer explicitly configured free Groq / Gemini keys first so exhausted OpenAI keys never slow requests down
+  if (groqKey) {
+    providers.push({ name: 'groq', url: GROQ_URL, model: GROQ_MODEL, key: groqKey });
+  }
+  if (geminiKey && geminiKey !== groqKey) {
+    providers.push({ name: 'gemini', url: GEMINI_URL, model: GEMINI_MODEL, key: geminiKey });
+  }
+
+  // Auto-detect provider if user placed a Groq or Gemini key inside OPENAI_API_KEY
+  if (openAiKey && openAiKey !== groqKey && openAiKey !== geminiKey) {
+    if (openAiKey.startsWith('gsk_')) {
+      providers.push({ name: 'groq', url: GROQ_URL, model: GROQ_MODEL, key: openAiKey });
+    } else if (openAiKey.startsWith('AIza')) {
+      providers.push({ name: 'gemini', url: GEMINI_URL, model: GEMINI_MODEL, key: openAiKey });
+    } else {
+      providers.push({ name: 'openai', url: OPENAI_URL, model: OPENAI_MODEL, key: openAiKey });
+    }
+  }
+
+  return providers;
 }
 
 async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages = null, jsonMode = true, maxTokens = 2000, temperature = 0.45 }) {
-  const { key } = await resolveOpenAiKey();
-  if (!key) {
+  const providers = await resolveAiProviders();
+  if (providers.length === 0) {
     const err = new Error('STIC - AI service is currently unavailable. Please contact the administrator.');
     err.status = 503;
     err.code = 'AI_UNAVAILABLE';
@@ -42,51 +70,68 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         { role: 'user', content: userPrompt }
       ];
 
-  const body = {
-    model: OPENAI_MODEL,
-    temperature,
-    max_tokens: maxTokens,
-    messages: chatMessages
-  };
-  if (jsonMode) {
-    body.response_format = { type: 'json_object' };
-  }
+  let lastError = null;
+  for (const provider of providers) {
+    try {
+      const body = {
+        model: provider.model,
+        temperature,
+        max_tokens: maxTokens,
+        messages: chatMessages
+      };
+      if (jsonMode) {
+        body.response_format = { type: 'json_object' };
+      }
 
-  const response = await fetch(OPENAI_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${key}`
-    },
-    body: JSON.stringify(body)
-  });
+      const response = await fetch(provider.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${provider.key}`
+        },
+        body: JSON.stringify(body)
+      });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    console.error('[STIC AI UPSTREAM ERROR]', response.status, data?.error?.message || 'Unknown error');
-    const err = new Error(
-      response.status === 429
-        ? 'STIC - AI is temporarily busy. Please try again in a moment.'
-        : 'STIC - AI service could not respond right now. Please try again shortly.'
-    );
-    err.status = response.status === 429 ? 429 : 502;
-    err.code = 'AI_UPSTREAM_ERROR';
-    throw err;
-  }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const errCode = data?.error?.code || data?.error?.type || '';
+        console.error(`[STIC AI ${provider.name.toUpperCase()} ERROR]`, response.status, errCode, data?.error?.message || 'Unknown error');
 
-  const rawText = data?.choices?.[0]?.message?.content || '';
-  if (!jsonMode) return rawText;
+        if (errCode === 'insufficient_quota' || errCode === 'credit_balance_exhausted') {
+          lastError = new Error('STIC - AI API credit balance is exhausted on the current OpenAI billing account. Please add OpenAI billing credits or add a free GROQ_API_KEY / GEMINI_API_KEY in server settings.');
+          lastError.status = 429;
+          lastError.code = 'INSUFFICIENT_QUOTA';
+        } else if (response.status === 429) {
+          lastError = new Error('STIC - AI rate limit reached. Please wait a few seconds and try again.');
+          lastError.status = 429;
+          lastError.code = 'RATE_LIMIT';
+        } else {
+          lastError = new Error('STIC - AI service could not respond right now. Please try again shortly.');
+          lastError.status = 502;
+          lastError.code = 'AI_UPSTREAM_ERROR';
+        }
+        continue;
+      }
 
-  try {
-    return JSON.parse(rawText);
-  } catch {
-    const start = rawText.indexOf('{');
-    const end = rawText.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      return JSON.parse(rawText.slice(start, end + 1));
+      const rawText = data?.choices?.[0]?.message?.content || '';
+      if (!jsonMode) return rawText;
+
+      try {
+        return JSON.parse(rawText);
+      } catch {
+        const start = rawText.indexOf('{');
+        const end = rawText.lastIndexOf('}');
+        if (start !== -1 && end > start) {
+          return JSON.parse(rawText.slice(start, end + 1));
+        }
+        throw new Error('Stic AI returned an unexpected response format. Please try again.');
+      }
+    } catch (err) {
+      if (!lastError) lastError = err;
     }
-    throw new Error('Stic AI returned an unexpected response format. Please try again.');
   }
+
+  throw lastError || new Error('STIC - AI service could not respond right now.');
 }
 
 function escapeXml(str) {
@@ -370,10 +415,10 @@ async function appendContentToPdf(existingBuffer, { title, formattedContent, pro
 
 // GET /api/ai/status (returns only availability boolean; never exposes keys or internal details)
 router.get('/status', requireAuth, async (req, res) => {
-  const { key } = await resolveOpenAiKey();
+  const providers = await resolveAiProviders();
   return res.json({
     success: true,
-    configured: Boolean(key),
+    configured: providers.length > 0,
     name: 'STIC - AI'
   });
 });

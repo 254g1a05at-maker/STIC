@@ -19,10 +19,36 @@ const GEMINI_MODEL = 'gemini-2.5-flash';
 
 async function resolveAiProviders() {
   const providers = [];
-  const groqKey = (process.env.GROQ_API_KEY || '').trim();
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-  let openAiKey = (process.env.OPENAI_API_KEY || '').trim();
+  const seenKeys = new Set();
+  const addProvider = (name, url, model, rawKey) => {
+    const k = String(rawKey || '').trim().replace(/^["']|["']$/g, '');
+    if (!k || seenKeys.has(k)) return;
+    seenKeys.add(k);
+    providers.push({ name, url, model, key: k });
+  };
 
+  // Scan standard names (case-insensitive) plus any gsk_/AIza env var value in case of env var naming typo
+  for (const [envName, envVal] of Object.entries(process.env)) {
+    const val = String(envVal || '').trim().replace(/^["']|["']$/g, '');
+    const upper = envName.toUpperCase();
+    if (!val) continue;
+    if (val.startsWith('gsk_') || upper === 'GROQ_API_KEY' || upper === 'GROQ_KEY' || upper === 'GROQ_API') {
+      addProvider('groq', GROQ_URL, GROQ_MODEL, val);
+    }
+  }
+
+  for (const [envName, envVal] of Object.entries(process.env)) {
+    const val = String(envVal || '').trim().replace(/^["']|["']$/g, '');
+    const upper = envName.toUpperCase();
+    if (!val) continue;
+    if (val.startsWith('AIza') && (upper.includes('GEMINI') || upper.includes('AI') || upper.includes('GOOGLE'))) {
+      addProvider('gemini', GEMINI_URL, GEMINI_MODEL, val);
+    } else if (upper === 'GEMINI_API_KEY' || upper === 'GEMINI_KEY') {
+      addProvider('gemini', GEMINI_URL, GEMINI_MODEL, val);
+    }
+  }
+
+  let openAiKey = (process.env.OPENAI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!openAiKey) {
     try {
       const row = await db.prepare("SELECT value FROM club_settings WHERE key = 'stic_ai_api_key'").get();
@@ -31,24 +57,10 @@ async function resolveAiProviders() {
       console.warn('[STIC AI] Failed reading DB key:', err.message);
     }
   }
-
-  // Prefer explicitly configured free Groq / Gemini keys first so exhausted OpenAI keys never slow requests down
-  if (groqKey) {
-    providers.push({ name: 'groq', url: GROQ_URL, model: GROQ_MODEL, key: groqKey });
-  }
-  if (geminiKey && geminiKey !== groqKey) {
-    providers.push({ name: 'gemini', url: GEMINI_URL, model: GEMINI_MODEL, key: geminiKey });
-  }
-
-  // Auto-detect provider if user placed a Groq or Gemini key inside OPENAI_API_KEY
-  if (openAiKey && openAiKey !== groqKey && openAiKey !== geminiKey) {
-    if (openAiKey.startsWith('gsk_')) {
-      providers.push({ name: 'groq', url: GROQ_URL, model: GROQ_MODEL, key: openAiKey });
-    } else if (openAiKey.startsWith('AIza')) {
-      providers.push({ name: 'gemini', url: GEMINI_URL, model: GEMINI_MODEL, key: openAiKey });
-    } else {
-      providers.push({ name: 'openai', url: OPENAI_URL, model: OPENAI_MODEL, key: openAiKey });
-    }
+  if (openAiKey) {
+    if (openAiKey.startsWith('gsk_')) addProvider('groq', GROQ_URL, GROQ_MODEL, openAiKey);
+    else if (openAiKey.startsWith('AIza')) addProvider('gemini', GEMINI_URL, GEMINI_MODEL, openAiKey);
+    else addProvider('openai', OPENAI_URL, OPENAI_MODEL, openAiKey);
   }
 
   return providers;
@@ -98,11 +110,11 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         console.error(`[STIC AI ${provider.name.toUpperCase()} ERROR]`, response.status, errCode, data?.error?.message || 'Unknown error');
 
         if (errCode === 'insufficient_quota' || errCode === 'credit_balance_exhausted') {
-          lastError = new Error('STIC - AI API credit balance is exhausted on the current OpenAI billing account. Please add OpenAI billing credits or add a free GROQ_API_KEY / GEMINI_API_KEY in server settings.');
-          lastError.status = 429;
+          lastError = new Error('STIC - AI service is currently unavailable. Please contact the administrator.');
+          lastError.status = 503;
           lastError.code = 'INSUFFICIENT_QUOTA';
         } else if (response.status === 429) {
-          lastError = new Error('STIC - AI rate limit reached. Please wait a few seconds and try again.');
+          lastError = new Error('STIC - AI is busy right now. Please wait a few seconds and try again.');
           lastError.status = 429;
           lastError.code = 'RATE_LIMIT';
         } else {

@@ -13,18 +13,74 @@ const { upload, saveBufferFile } = require('../upload');
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+const GROQ_PREFERRED_MODELS = [
+  'llama-3.3-70b-versatile',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
+  'qwen/qwen3-32b',
+  'llama-3.1-8b-instant',
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+  'gemma2-9b-it',
+  'allam-2-7b'
+];
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
+const groqModelCache = new Map();
+
+async function getAvailableGroqModels(apiKey) {
+  const cached = groqModelCache.get(apiKey);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return cached.models;
+  }
+
+  try {
+    const res = await fetch(GROQ_MODELS_URL, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'User-Agent': 'STIC-Portal/1.0'
+      }
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(json?.data)) {
+      const chatIds = json.data
+        .map((m) => String(m?.id || '').trim())
+        .filter((id) => id && !/whisper|tts|guard|orpheus|embed/i.test(id));
+
+      if (chatIds.length > 0) {
+        const sorted = [
+          ...GROQ_PREFERRED_MODELS.filter((m) => chatIds.includes(m)),
+          ...chatIds.filter((m) => !GROQ_PREFERRED_MODELS.includes(m))
+        ].slice(0, 5);
+        groqModelCache.set(apiKey, { ts: Date.now(), models: sorted });
+        return sorted;
+      }
+    }
+  } catch (err) {
+    console.warn('[STIC AI GROQ MODELS WARN]', err.message);
+  }
+
+  return ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b', 'llama-3.3-70b-versatile'];
+}
+
 async function resolveAiProviders() {
   const providers = [];
-  const seenKeys = new Set();
+  const seenEntries = new Set();
   const addProvider = (name, url, model, rawKey) => {
     const k = String(rawKey || '').trim().replace(/^["']|["']$/g, '');
-    if (!k || seenKeys.has(k)) return;
-    seenKeys.add(k);
+    const sig = `${name}:${model}:${k}`;
+    if (!k || seenEntries.has(sig)) return;
+    seenEntries.add(sig);
     providers.push({ name, url, model, key: k });
+  };
+
+  const addGroqProviders = async (rawKey) => {
+    const clean = String(rawKey || '').trim().replace(/^["']|["']$/g, '');
+    if (!clean) return;
+    const models = await getAvailableGroqModels(clean);
+    models.forEach((m, idx) => addProvider(idx === 0 ? 'groq' : `groq-${idx + 1}`, GROQ_URL, m, clean));
   };
 
   // Scan standard names (case-insensitive) plus any gsk_/AIza env var value in case of env var naming typo
@@ -33,8 +89,7 @@ async function resolveAiProviders() {
     const upper = envName.toUpperCase();
     if (!val) continue;
     if (val.startsWith('gsk_') || upper === 'GROQ_API_KEY' || upper === 'GROQ_KEY' || upper === 'GROQ_API') {
-      addProvider('groq', GROQ_URL, GROQ_MODEL, val);
-      addProvider('groq-fast', GROQ_URL, 'llama-3.1-8b-instant', val);
+      await addGroqProviders(val);
     }
   }
 
@@ -60,8 +115,7 @@ async function resolveAiProviders() {
   }
   if (openAiKey) {
     if (openAiKey.startsWith('gsk_')) {
-      addProvider('groq', GROQ_URL, GROQ_MODEL, openAiKey);
-      addProvider('groq-fast', GROQ_URL, 'llama-3.1-8b-instant', openAiKey);
+      await addGroqProviders(openAiKey);
     } else if (openAiKey.startsWith('AIza')) {
       addProvider('gemini', GEMINI_URL, GEMINI_MODEL, openAiKey);
     } else if (providers.length === 0) {
@@ -89,32 +143,39 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         { role: 'user', content: userPrompt }
       ];
 
-  // Avoid same-key dedupe blocking groq-fast fallback model
+  // Avoid same-key dedupe blocking fallback model
   let lastError = null;
   for (const provider of providers) {
     try {
-      const safeMaxTokens = provider.name.startsWith('groq') ? Math.min(maxTokens, 1600) : maxTokens;
-      const body = {
-        model: provider.model,
-        temperature,
-        max_tokens: safeMaxTokens,
-        messages: chatMessages
+      const safeMaxTokens = provider.name.startsWith('groq') ? Math.min(maxTokens, 1200) : maxTokens;
+      const sendAttempt = async (withJsonMode) => {
+        const body = {
+          model: provider.model,
+          temperature,
+          max_tokens: safeMaxTokens,
+          messages: chatMessages
+        };
+        if (withJsonMode) {
+          body.response_format = { type: 'json_object' };
+        }
+        const res = await fetch(provider.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'STIC-Portal/1.0',
+            Authorization: `Bearer ${provider.key}`
+          },
+          body: JSON.stringify(body)
+        });
+        const payload = await res.json().catch(() => ({}));
+        return { res, payload };
       };
-      if (jsonMode) {
-        body.response_format = { type: 'json_object' };
+
+      let { res: response, payload: data } = await sendAttempt(jsonMode);
+      if (!response.ok && response.status === 400 && jsonMode) {
+        ({ res: response, payload: data } = await sendAttempt(false));
       }
 
-      const response = await fetch(provider.url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'STIC-Portal/1.0',
-          Authorization: `Bearer ${provider.key}`
-        },
-        body: JSON.stringify(body)
-      });
-
-      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         const errCode = data?.error?.code || data?.error?.type || '';
         const errDetail = data?.error?.message || `HTTP ${response.status}`;
@@ -140,7 +201,8 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         continue;
       }
 
-      const rawText = data?.choices?.[0]?.message?.content || '';
+      const rawOriginal = data?.choices?.[0]?.message?.content || '';
+      const rawText = rawOriginal.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
       if (!jsonMode) return rawText;
 
       try {
@@ -525,7 +587,7 @@ async function buildPortalKnowledgeContext(user, { currentView, selectedProgramI
   }
 
   if (pageSnapshot && String(pageSnapshot).trim()) {
-    sections.push(`Visible Text on Current Screen:\n${String(pageSnapshot).trim().slice(0, 3200)}`);
+    sections.push(`Visible Text on Current Screen:\n${String(pageSnapshot).trim().slice(0, 1800)}`);
   }
 
   return sections.join('\n\n');
@@ -545,8 +607,8 @@ router.post('/chat', requireAuth, async (req, res) => {
     const cleanHistory = Array.isArray(messages)
       ? messages
           .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-          .slice(-14)
-          .map(m => ({ role: m.role, content: m.content.trim().slice(0, 4000) }))
+          .slice(-10)
+          .map(m => ({ role: m.role, content: m.content.trim().slice(0, 1800) }))
       : [];
 
     if (cleanHistory.length === 0) {

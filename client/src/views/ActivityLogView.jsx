@@ -415,7 +415,7 @@ export default function ActivityLogView({ showToast }) {
               padding: '8px 14px',
               borderRadius: '6px',
               background: '#0f172a',
-              border: '1px solid rgba(249, 115, 22, 0.4)',
+              border: '1.5px solid #ea580c',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
@@ -459,7 +459,7 @@ export default function ActivityLogView({ showToast }) {
       <div
         style={{
           background: '#0f172a',
-          border: '1px solid rgba(249, 115, 22, 0.4)',
+          border: '1.5px solid #ea580c',
           borderRadius: '8px',
           padding: '14px 18px',
           marginBottom: '18px'
@@ -495,7 +495,7 @@ export default function ActivityLogView({ showToast }) {
                   paddingRight: '12px',
                   background: '#090e17',
                   color: '#ffffff',
-                  border: '1px solid rgba(249, 115, 22, 0.36)',
+                  border: '1px solid rgba(234, 88, 12, 0.72)',
                   borderRadius: '6px',
                   fontSize: '0.86rem',
                   outline: 'none'
@@ -518,7 +518,7 @@ export default function ActivityLogView({ showToast }) {
                 padding: '0 10px',
                 background: '#090e17',
                 color: '#ffffff',
-                border: '1px solid rgba(249, 115, 22, 0.36)',
+                border: '1px solid rgba(234, 88, 12, 0.72)',
                 borderRadius: '6px',
                 fontSize: '0.86rem',
                 outline: 'none'
@@ -558,7 +558,7 @@ export default function ActivityLogView({ showToast }) {
                 padding: '0 10px',
                 background: '#090e17',
                 color: '#ffffff',
-                border: '1px solid rgba(249, 115, 22, 0.36)',
+                border: '1px solid rgba(234, 88, 12, 0.72)',
                 borderRadius: '6px',
                 fontSize: '0.86rem',
                 outline: 'none'
@@ -601,7 +601,7 @@ export default function ActivityLogView({ showToast }) {
                 padding: '0 10px',
                 background: '#090e17',
                 color: '#ffffff',
-                border: '1px solid rgba(249, 115, 22, 0.36)',
+                border: '1px solid rgba(234, 88, 12, 0.72)',
                 borderRadius: '6px',
                 fontSize: '0.86rem',
                 outline: 'none'
@@ -630,7 +630,7 @@ export default function ActivityLogView({ showToast }) {
                 padding: '0 12px',
                 background: '#090e17',
                 color: '#ffffff',
-                border: '1px solid rgba(249, 115, 22, 0.36)',
+                border: '1px solid rgba(234, 88, 12, 0.72)',
                 borderRadius: '6px',
                 fontSize: '0.86rem',
                 outline: 'none'
@@ -649,7 +649,7 @@ export default function ActivityLogView({ showToast }) {
                   height: '38px',
                   background: '#1e293b',
                   color: '#ffffff',
-                  border: '1px solid rgba(249, 115, 22, 0.36)',
+                  border: '1px solid rgba(234, 88, 12, 0.72)',
                   borderRadius: '6px',
                   fontSize: '0.85rem',
                   fontWeight: 600,
@@ -671,7 +671,7 @@ export default function ActivityLogView({ showToast }) {
       <div
         style={{
           background: '#0b1324',
-          border: '1px solid rgba(249, 115, 22, 0.4)',
+          border: '1.5px solid #ea580c',
           borderRadius: '8px',
           overflow: 'hidden',
           boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)'
@@ -795,7 +795,7 @@ export default function ActivityLogView({ showToast }) {
                             marginTop: '10px',
                             background: '#1e293b',
                             color: '#ffffff',
-                            border: '1px solid rgba(249, 115, 22, 0.36)',
+                            border: '1px solid rgba(234, 88, 12, 0.72)',
                             padding: '6px 14px',
                             borderRadius: '6px',
                             cursor: 'pointer',
@@ -858,7 +858,7 @@ export default function ActivityLogView({ showToast }) {
                             display: 'inline-block',
                             background: '#1e293b',
                             color: '#ffffff',
-                            border: '1px solid rgba(249, 115, 22, 0.36)',
+                            border: '1px solid rgba(234, 88, 12, 0.72)',
                             padding: '3px 9px',
                             borderRadius: '4px',
                             fontSize: '0.85rem',

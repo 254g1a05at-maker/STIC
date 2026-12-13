@@ -294,7 +294,7 @@ export default function LoginView({
             padding: isMobile ? '24px 20px' : '28px 26px',
             borderRadius: '22px',
             background: theme === 'light' ? 'rgba(255, 255, 255, 0.98)' : 'rgba(15, 23, 42, 0.92)',
-            border: theme === 'light' ? '1px solid rgba(226, 232, 240, 0.95)' : '1px solid rgba(51, 65, 85, 0.65)',
+            border: theme === 'light' ? '1.5px solid rgba(234, 88, 12, 0.55)' : '1.5px solid rgba(249, 115, 22, 0.48)',
             boxShadow: theme === 'light' ? '0 20px 50px rgba(15, 23, 42, 0.06)' : '0 20px 50px rgba(0, 0, 0, 0.35)'
           }}
         >

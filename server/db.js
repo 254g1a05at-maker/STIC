@@ -446,9 +446,10 @@ async function initSqliteSchema() {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- WEBSITE ANNOUNCEMENTS
+    -- WEBSITE ANNOUNCEMENTS (Supports optional link to a specific program)
     CREATE TABLE IF NOT EXISTS website_announcements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      program_id INTEGER,
       title TEXT NOT NULL,
       content TEXT NOT NULL,
       category TEXT DEFAULT 'Announcement',
@@ -582,6 +583,9 @@ async function initSqliteSchema() {
   try {
     await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_social_media_posts_ig_id ON social_media_posts(instagram_media_id);');
     await db.exec('CREATE INDEX IF NOT EXISTS idx_social_media_posts_published ON social_media_posts(published_at DESC);');
+  } catch (e) {}
+  try {
+    await db.exec('ALTER TABLE website_announcements ADD COLUMN program_id INTEGER;');
   } catch (e) {}
 }
 
@@ -789,6 +793,7 @@ async function initPgSchema() {
 
     CREATE TABLE IF NOT EXISTS website_announcements (
       id SERIAL PRIMARY KEY,
+      program_id INTEGER,
       title TEXT NOT NULL,
       content TEXT NOT NULL,
       category TEXT DEFAULT 'Announcement',
@@ -873,6 +878,7 @@ async function initPgSchema() {
     CREATE INDEX IF NOT EXISTS idx_activity_logs_role ON activity_logs(role);
     CREATE INDEX IF NOT EXISTS idx_activity_logs_department ON activity_logs(department);
     CREATE INDEX IF NOT EXISTS idx_social_media_posts_published ON social_media_posts(published_at DESC);
+    ALTER TABLE website_announcements ADD COLUMN IF NOT EXISTS program_id INTEGER;
   `);
 }
 

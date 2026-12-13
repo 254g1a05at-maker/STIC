@@ -652,14 +652,13 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/documents (upload document file)
+// POST /api/documents (upload document file; title optional -> defaults cleanly to filename)
 router.post('/', requireAuth, upload.single('file'), async (req, res) => {
   try {
     const { title, description, category, program_id } = req.body;
-
-    if (!title) {
-      return res.status(400).json({ success: false, message: 'Document title is required.' });
-    }
+    const cleanTitle = (title && title.trim())
+      ? title.trim()
+      : (req.file ? req.file.originalname.replace(/\.[^/.]+$/, '') : 'Program Document');
 
     let fileUrl = '';
     let fileName = '';
@@ -690,7 +689,7 @@ router.post('/', requireAuth, upload.single('file'), async (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     `).run(
       progId,
-      title.trim(),
+      cleanTitle,
       description ? description.trim() : null,
       fileUrl,
       fileName,
@@ -706,8 +705,8 @@ router.post('/', requireAuth, upload.single('file'), async (req, res) => {
     logActivity(req, {
       department: 'Content & Documentation',
       action: 'Created',
-      change: `Uploaded document "${title}" (${fileName})`,
-      new_value: { title, fileName, category: cat, program_id: progId }
+      change: `Uploaded document "${cleanTitle}" (${fileName})`,
+      new_value: { title: cleanTitle, fileName, category: cat, program_id: progId }
     });
 
     return res.status(201).json({

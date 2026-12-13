@@ -21,21 +21,45 @@ import {
   Share2,
   Sparkles,
   CheckCircle,
-  FileCheck
+  FileCheck,
+  Bell,
+  HandCoins
 } from 'lucide-react';
 import { api } from '../api';
 
-export default function ProgramDetailView({ programId, onBack, showToast, allMembers, onFinanceChange }) {
+export default function ProgramDetailView({ programId, onBack, showToast, allMembers, onFinanceChange, onRefreshPrograms }) {
   const [program, setProgram] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'photos', 'videos', 'documents', 'finance', 'team'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'photos' | 'videos' | 'documents' | 'updates' | 'finance' | 'team'
 
   // Modals inside Program
+  const [isEditDetailsOpen, setIsEditDetailsOpen] = useState(false);
   const [isAddPhotoOpen, setIsAddPhotoOpen] = useState(false);
   const [isAddVideoOpen, setIsAddVideoOpen] = useState(false);
   const [isAddDocOpen, setIsAddDocOpen] = useState(false);
+  const [isAddUpdateOpen, setIsAddUpdateOpen] = useState(false);
+  const [isAddSocialOpen, setIsAddSocialOpen] = useState(false);
   const [isAddTxnOpen, setIsAddTxnOpen] = useState(false);
+  const [isAddSponsorOpen, setIsAddSponsorOpen] = useState(false);
   const [isAddCoordOpen, setIsAddCoordOpen] = useState(false);
+
+  // Edit Details Form
+  const [editForm, setEditForm] = useState({
+    name: '', program_code: '', program_date: '', start_time: '', end_time: '',
+    venue: '', program_type: 'Workshop', status: 'Planned', participants_count: 0, description: '', poster_url: ''
+  });
+  const [editPosterFile, setEditPosterFile] = useState(null);
+
+  // Update / Announcement Form
+  const [updateForm, setUpdateForm] = useState({ title: '', content: '', category: 'Program Update', priority: 'normal', link_url: '', link_label: '' });
+  // Social Post Form
+  const [socialForm, setSocialForm] = useState({ platform: 'Instagram', post_type: 'Post', post_url: '', caption: '', publication_date: new Date().toISOString().split('T')[0] });
+  // Sponsor Form
+  const [sponsorForm, setSponsorForm] = useState({
+    sponsor_name: '', contact_person: '', phone: '', email: '', amount: '',
+    sponsorship_date: new Date().toISOString().split('T')[0], sponsorship_type: 'Gold Sponsor', notes: ''
+  });
+  const [sponsorAgreementFile, setSponsorAgreementFile] = useState(null);
 
   // Form states
   const [photoCaption, setPhotoCaption] = useState('');
@@ -196,17 +220,17 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
     }
   };
 
-  // Upload Document
+  // Upload Document (title optional -> defaults to filename if blank)
   const handleUploadDoc = async (e) => {
     e.preventDefault();
-    if (!docTitle || !docFile) {
-      showToast('error', 'Validation Error', 'Title and Document file are required.');
+    if (!docFile) {
+      showToast('error', 'Validation Error', 'Please select a document file to upload.');
       return;
     }
     try {
       const data = new FormData();
       data.append('program_id', programId);
-      data.append('title', docTitle);
+      if (docTitle.trim()) data.append('title', docTitle.trim());
       data.append('category', docCategory);
       data.append('description', docDesc);
       data.append('file', docFile);
@@ -220,6 +244,169 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
       loadProgram();
     } catch (err) {
       showToast('error', 'Upload Failed', err.message);
+    }
+  };
+
+  // Edit Program Details
+  const openEditProgramModal = () => {
+    setEditForm({
+      name: program.name || '',
+      program_code: program.program_code || '',
+      program_date: program.program_date || '',
+      start_time: program.start_time || '',
+      end_time: program.end_time || '',
+      venue: program.venue || '',
+      program_type: program.program_type || 'Workshop',
+      status: program.status || 'Planned',
+      participants_count: program.participants_count || 0,
+      description: program.description || '',
+      poster_url: program.poster_url || ''
+    });
+    setEditPosterFile(null);
+    setIsEditDetailsOpen(true);
+  };
+
+  const handleSaveProgramDetails = async (e) => {
+    e.preventDefault();
+    if (!editForm.name.trim() || !editForm.program_date) {
+      showToast('error', 'Validation Error', 'Program name and date are required.');
+      return;
+    }
+    try {
+      setMediaSubmitting(true);
+      const fd = new FormData();
+      Object.entries(editForm).forEach(([k, v]) => fd.append(k, v !== null && v !== undefined ? v : ''));
+      if (editPosterFile) fd.append('poster', editPosterFile);
+      await api.updateProgram(programId, fd);
+      showToast('success', 'Program Updated', 'All program details updated and synced across sections.');
+      setIsEditDetailsOpen(false);
+      await loadProgram();
+      if (onRefreshPrograms) onRefreshPrograms();
+    } catch (err) {
+      showToast('error', 'Update Failed', err.message);
+    } finally {
+      setMediaSubmitting(false);
+    }
+  };
+
+  // Program Updates / Announcements
+  const handleAddUpdate = async (e) => {
+    e.preventDefault();
+    if (!updateForm.title.trim() || !updateForm.content.trim()) {
+      showToast('error', 'Validation Error', 'Update title and details are required.');
+      return;
+    }
+    try {
+      setMediaSubmitting(true);
+      await api.createAnnouncement({
+        program_id: Number(programId),
+        ...updateForm
+      });
+      showToast('success', 'Update Published', 'Program update added and synced.');
+      setIsAddUpdateOpen(false);
+      setUpdateForm({ title: '', content: '', category: 'Program Update', priority: 'normal', link_url: '', link_label: '' });
+      loadProgram();
+    } catch (err) {
+      showToast('error', 'Failed to post update', err.message);
+    } finally {
+      setMediaSubmitting(false);
+    }
+  };
+
+  const handleToggleUpdate = async (updateId) => {
+    try {
+      await api.toggleAnnouncement(updateId);
+      loadProgram();
+    } catch (err) {
+      showToast('error', 'Toggle Failed', err.message);
+    }
+  };
+
+  const handleDeleteUpdate = async (updateId) => {
+    if (!window.confirm('Delete this program update?')) return;
+    try {
+      await api.deleteAnnouncement(updateId);
+      showToast('success', 'Update Deleted', 'Program update removed.');
+      loadProgram();
+    } catch (err) {
+      showToast('error', 'Delete Failed', err.message);
+    }
+  };
+
+  // Program Social Media Posts
+  const handleAddSocialPost = async (e) => {
+    e.preventDefault();
+    if (!socialForm.post_url.trim()) {
+      showToast('error', 'Validation Error', 'Post URL is required.');
+      return;
+    }
+    try {
+      setMediaSubmitting(true);
+      await api.createSocial({
+        program_id: Number(programId),
+        ...socialForm
+      });
+      showToast('success', 'Post Linked', 'Social post linked to this program.');
+      setIsAddSocialOpen(false);
+      setSocialForm({ platform: 'Instagram', post_type: 'Post', post_url: '', caption: '', publication_date: new Date().toISOString().split('T')[0] });
+      loadProgram();
+    } catch (err) {
+      showToast('error', 'Failed to link post', err.message);
+    } finally {
+      setMediaSubmitting(false);
+    }
+  };
+
+  const handleDeleteSocialPost = async (socialId) => {
+    if (!window.confirm('Remove this social media post?')) return;
+    try {
+      await api.deleteSocial(socialId);
+      showToast('success', 'Post Removed', 'Social post removed.');
+      loadProgram();
+    } catch (err) {
+      showToast('error', 'Delete Failed', err.message);
+    }
+  };
+
+  // Program Sponsors
+  const handleAddSponsor = async (e) => {
+    e.preventDefault();
+    if (!sponsorForm.sponsor_name.trim() || !sponsorForm.sponsorship_date) {
+      showToast('error', 'Validation Error', 'Sponsor name and date are required.');
+      return;
+    }
+    try {
+      setMediaSubmitting(true);
+      const fd = new FormData();
+      fd.append('program_id', programId);
+      Object.entries(sponsorForm).forEach(([k, v]) => fd.append(k, v !== null && v !== undefined ? v : ''));
+      if (sponsorAgreementFile) fd.append('agreement', sponsorAgreementFile);
+      await api.createSponsor(fd);
+      showToast('success', 'Sponsor Added', 'Sponsor linked to this program and Sponsorships section.');
+      setIsAddSponsorOpen(false);
+      setSponsorForm({
+        sponsor_name: '', contact_person: '', phone: '', email: '', amount: '',
+        sponsorship_date: new Date().toISOString().split('T')[0], sponsorship_type: 'Gold Sponsor', notes: ''
+      });
+      setSponsorAgreementFile(null);
+      await loadProgram();
+      if (onFinanceChange) onFinanceChange();
+    } catch (err) {
+      showToast('error', 'Failed to add sponsor', err.message);
+    } finally {
+      setMediaSubmitting(false);
+    }
+  };
+
+  const handleDeleteSponsor = async (sponsorId) => {
+    if (!window.confirm('Remove this sponsor from this program?')) return;
+    try {
+      await api.deleteSponsor(sponsorId);
+      showToast('success', 'Sponsor Removed', 'Sponsor deleted.');
+      await loadProgram();
+      if (onFinanceChange) onFinanceChange();
+    } catch (err) {
+      showToast('error', 'Delete Failed', err.message);
     }
   };
 
@@ -379,6 +566,9 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end', marginLeft: 'auto' }} className="no-print">
+              <button className="btn btn-primary btn-sm" onClick={openEditProgramModal}>
+                <Edit2 size={14} /> Edit Program Details
+              </button>
               <button className="btn btn-outline btn-sm" onClick={() => window.print()}>
                 <Printer size={15} /> Print Financial Report
               </button>
@@ -411,19 +601,25 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
           className={`tab-btn ${activeTab === 'documents' ? 'active' : ''}`}
           onClick={() => setActiveTab('documents')}
         >
-          <FileText size={16} /> 4. Content & Docs ({program.documents?.length || 0})
+          <FileText size={16} /> 4. Content &amp; Docs ({program.documents?.length || 0})
+        </button>
+        <button
+          className={`tab-btn ${activeTab === 'updates' ? 'active' : ''}`}
+          onClick={() => setActiveTab('updates')}
+        >
+          <Bell size={16} /> 5. Updates &amp; Posts ({(program.updates?.length || 0) + (program.social_media?.length || 0)})
         </button>
         <button
           className={`tab-btn ${activeTab === 'finance' ? 'active' : ''}`}
           onClick={() => setActiveTab('finance')}
         >
-          <IndianRupee size={16} /> 5. Finance ({formatINR(program.finance?.balance)})
+          <IndianRupee size={16} /> 6. Finance &amp; Sponsors ({formatINR(program.finance?.balance)})
         </button>
         <button
           className={`tab-btn ${activeTab === 'team' ? 'active' : ''}`}
           onClick={() => setActiveTab('team')}
         >
-          <UserCheck size={16} /> 6. Team / Coordinators ({program.coordinators?.length || 0})
+          <UserCheck size={16} /> 7. Team / Coordinators ({program.coordinators?.length || 0})
         </button>
       </div>
 
@@ -443,6 +639,13 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
                 <div><strong style={{ color: 'var(--text-subtle)' }}>Schedule:</strong> {program.program_date} from {program.start_time || 'N/A'} to {program.end_time || 'N/A'}</div>
                 <div><strong style={{ color: 'var(--text-subtle)' }}>Location:</strong> {program.venue}</div>
                 <div><strong style={{ color: 'var(--text-subtle)' }}>Status:</strong> {program.status}</div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '18px' }} className="no-print">
+                <button className="btn btn-outline btn-sm" onClick={openEditProgramModal}><Edit2 size={13} /> Edit Details</button>
+                <button className="btn btn-outline btn-sm" onClick={() => setIsAddPhotoOpen(true)}><Image size={13} /> + Photos</button>
+                <button className="btn btn-outline btn-sm" onClick={() => setIsAddVideoOpen(true)}><Video size={13} /> + MP4 Video</button>
+                <button className="btn btn-outline btn-sm" onClick={() => setIsAddDocOpen(true)}><FileText size={13} /> + Document</button>
+                <button className="btn btn-outline btn-sm" onClick={() => setIsAddUpdateOpen(true)}><Bell size={13} /> + Update</button>
               </div>
             </div>
           </div>
@@ -663,7 +866,105 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
         </div>
       )}
 
-      {/* TAB 5: FINANCE (MONEY COLLECTED, MONEY SPENT, REMAINING BALANCE) */}
+      {/* TAB 5: UPDATES & SOCIAL MEDIA POSTS */}
+      {activeTab === 'updates' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+          {/* Program Updates / Announcements */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }} className="no-print">
+              <h3 style={{ fontSize: '1.15rem' }}>Program Updates &amp; Notices ({program.updates?.length || 0})</h3>
+              <button className="btn btn-primary btn-sm" onClick={() => setIsAddUpdateOpen(true)}>
+                <Plus size={15} /> Post Program Update
+              </button>
+            </div>
+
+            {program.updates && program.updates.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {program.updates.map((upd) => (
+                  <div key={upd.id} className="stic-card" style={{ marginBottom: 0 }}>
+                    <div className="card-body" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '240px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                          <span className="badge badge-info">{upd.category || 'Program Update'}</span>
+                          <span className={`badge ${upd.is_active ? 'badge-success' : 'badge-neutral'}`}>
+                            {upd.is_active ? 'Active' : 'Hidden'}
+                          </span>
+                          {upd.priority && upd.priority !== 'normal' && (
+                            <span className="badge badge-warning" style={{ textTransform: 'uppercase' }}>{upd.priority}</span>
+                          )}
+                        </div>
+                        <h4 style={{ fontSize: '1.02rem', color: 'var(--text-main)', margin: '0 0 6px 0' }}>{upd.title}</h4>
+                        <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.55, margin: 0 }}>{upd.content}</p>
+                        {upd.link_url && (
+                          <a href={upd.link_url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '8px', fontSize: '0.82rem', fontWeight: 600 }}>
+                            {upd.link_label || upd.link_url} <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px' }} className="no-print">
+                        <button className="btn btn-outline btn-sm" onClick={() => handleToggleUpdate(upd.id)}>
+                          {upd.is_active ? 'Hide' : 'Publish'}
+                        </button>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteUpdate(upd.id)}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="stic-card" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-subtle)' }}>
+                No updates posted for this program yet. Click &ldquo;Post Program Update&rdquo; to publish notices or schedule changes.
+              </div>
+            )}
+          </div>
+
+          {/* Linked Social Media Posts */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }} className="no-print">
+              <h3 style={{ fontSize: '1.15rem' }}>Social Media &amp; Publicity Posts ({program.social_media?.length || 0})</h3>
+              <button className="btn btn-outline btn-sm" onClick={() => setIsAddSocialOpen(true)}>
+                <Share2 size={14} /> + Link Social Post
+              </button>
+            </div>
+
+            {program.social_media && program.social_media.length > 0 ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
+                {program.social_media.map((post) => (
+                  <div key={post.id} className="stic-card" style={{ marginBottom: 0 }}>
+                    <div className="card-body">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <span className="badge badge-info">{post.platform} · {post.post_type || 'Post'}</span>
+                        <span style={{ fontSize: '0.74rem', color: 'var(--text-subtle)' }}>{post.publication_date || ''}</span>
+                      </div>
+                      {post.caption && (
+                        <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: '12px' }}>
+                          {post.caption}
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: '8px' }} className="no-print">
+                        <a href={post.post_url} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm" style={{ flex: 1 }}>
+                          Open Post <ExternalLink size={12} />
+                        </a>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteSocialPost(post.id)}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="stic-card" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-subtle)' }}>
+                No social media posts linked to this program yet.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: FINANCE & SPONSORS */}
       {activeTab === 'finance' && (
         <div>
           {/* Printable Statement Header */}
@@ -833,10 +1134,64 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
               </div>
             </div>
           </div>
+
+          {/* Program Sponsors Management */}
+          <div style={{ marginTop: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }} className="no-print">
+              <h3 style={{ fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <HandCoins size={18} color="#fbbf24" /> Program Sponsors ({program.sponsors?.list?.length || 0} · Total {formatINR(program.sponsors?.total_amount)})
+              </h3>
+              <button className="btn btn-primary btn-sm" onClick={() => setIsAddSponsorOpen(true)}>
+                <Plus size={14} /> Add Program Sponsor
+              </button>
+            </div>
+
+            {program.sponsors?.list && program.sponsors.list.length > 0 ? (
+              <div className="table-responsive stic-card" style={{ padding: 0 }}>
+                <table className="stic-table">
+                  <thead>
+                    <tr>
+                      <th>Sponsor</th>
+                      <th>Tier</th>
+                      <th>Amount</th>
+                      <th>Contact</th>
+                      <th>Date</th>
+                      <th className="no-print">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {program.sponsors.list.map((sp) => (
+                      <tr key={sp.id}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{sp.sponsor_name}</div>
+                          {sp.notes && <div style={{ fontSize: '0.74rem', color: 'var(--text-subtle)' }}>{sp.notes}</div>}
+                        </td>
+                        <td><span className="badge badge-warning">{sp.sponsorship_type}</span></td>
+                        <td style={{ fontWeight: 700, color: '#34d399' }}>{formatINR(sp.amount)}</td>
+                        <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          {sp.contact_person || '—'} {sp.phone ? `· ${sp.phone}` : ''}
+                        </td>
+                        <td style={{ fontSize: '0.8rem' }}>{sp.sponsorship_date}</td>
+                        <td className="no-print">
+                          <button className="btn-icon" onClick={() => handleDeleteSponsor(sp.id)} title="Remove Sponsor">
+                            <Trash2 size={13} style={{ color: '#fb7185' }} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="stic-card" style={{ padding: '26px', textAlign: 'center', color: 'var(--text-subtle)' }}>
+                No sponsors linked to this program yet. Click &ldquo;Add Program Sponsor&rdquo; to record sponsorships right here.
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* TAB 6: TEAM / COORDINATORS */}
+      {/* TAB 7: TEAM / COORDINATORS */}
       {activeTab === 'team' && (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }} className="no-print">
@@ -1032,12 +1387,11 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
             <form onSubmit={handleUploadDoc}>
               <div className="modal-body">
                 <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label className="form-label">Document Title *</label>
+                  <label className="form-label">Document Title (Optional — defaults to filename)</label>
                   <input
                     type="text"
                     className="form-input"
-                    required
-                    placeholder="e.g. STIC Workshop Comprehensive Report 2026"
+                    placeholder="Enter document title or leave blank..."
                     value={docTitle}
                     onChange={(e) => setDocTitle(e.target.value)}
                   />
@@ -1337,9 +1691,246 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
         <div className="modal-overlay" onClick={() => setPreviewPhoto(null)}>
           <div style={{ maxWidth: '85vw', maxHeight: '85vh', position: 'relative' }} onClick={(e) => e.stopPropagation()}>
             <img src={previewPhoto.photo_url} alt="" style={{ maxWidth: '100%', maxHeight: '80vh', borderRadius: '12px', objectFit: 'contain' }} />
-            <div style={{ color: '#fff', textAlign: 'center', marginTop: '10px', fontSize: '0.9rem' }}>
-              {previewPhoto.caption}
+            {previewPhoto.caption?.trim() && (
+              <div style={{ color: '#fff', textAlign: 'center', marginTop: '10px', fontSize: '0.9rem' }}>
+                {previewPhoto.caption}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Program Details */}
+      {isEditDetailsOpen && (
+        <div className="modal-overlay" onClick={() => !mediaSubmitting && setIsEditDetailsOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '660px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Edit Program Details</h3>
+              <button className="btn-icon" onClick={() => !mediaSubmitting && setIsEditDetailsOpen(false)}><X size={16} /></button>
             </div>
+            <form onSubmit={handleSaveProgramDetails}>
+              <div className="modal-body">
+                <div className="form-grid">
+                  <div className="form-group form-full">
+                    <label className="form-label">Program / Event Name *</label>
+                    <input type="text" className="form-input" required value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Program Date *</label>
+                    <input type="date" className="form-input" required value={editForm.program_date} onChange={(e) => setEditForm({ ...editForm, program_date: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Status</label>
+                    <select className="form-select" value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+                      <option value="Planned">Planned</option>
+                      <option value="Upcoming">Upcoming</option>
+                      <option value="Ongoing">Ongoing</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Cancelled">Cancelled</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Start Time</label>
+                    <input type="text" className="form-input" value={editForm.start_time} onChange={(e) => setEditForm({ ...editForm, start_time: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">End Time</label>
+                    <input type="text" className="form-input" value={editForm.end_time} onChange={(e) => setEditForm({ ...editForm, end_time: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Venue / Location</label>
+                    <input type="text" className="form-input" value={editForm.venue} onChange={(e) => setEditForm({ ...editForm, venue: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Category / Type</label>
+                    <select className="form-select" value={editForm.program_type} onChange={(e) => setEditForm({ ...editForm, program_type: e.target.value })}>
+                      <option value="Workshop">Workshop</option>
+                      <option value="Hackathon">Hackathon</option>
+                      <option value="Seminar">Seminar / Guest Lecture</option>
+                      <option value="Competition">Competition / Pitch</option>
+                      <option value="Exhibition">Expo / Exhibition</option>
+                      <option value="Field Visit">Industrial / Field Visit</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Participants Count</label>
+                    <input type="number" className="form-input" value={editForm.participants_count} onChange={(e) => setEditForm({ ...editForm, participants_count: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Update Event Poster</label>
+                    <input type="file" accept="image/*" className="form-input" onChange={(e) => setEditPosterFile(e.target.files?.[0] || null)} />
+                  </div>
+                  <div className="form-group form-full">
+                    <label className="form-label">Description &amp; Objectives</label>
+                    <textarea className="form-textarea" rows={3} value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" disabled={mediaSubmitting} onClick={() => setIsEditDetailsOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={mediaSubmitting}>{mediaSubmitting ? 'Saving...' : 'Save Changes'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Post Program Update */}
+      {isAddUpdateOpen && (
+        <div className="modal-overlay" onClick={() => !mediaSubmitting && setIsAddUpdateOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Post Update for {program.name}</h3>
+              <button className="btn-icon" onClick={() => !mediaSubmitting && setIsAddUpdateOpen(false)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleAddUpdate}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group">
+                  <label className="form-label">Update Title *</label>
+                  <input type="text" className="form-input" required placeholder="e.g. Registration Deadline Extended / Venue Update" value={updateForm.title} onChange={(e) => setUpdateForm({ ...updateForm, title: e.target.value })} />
+                </div>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label className="form-label">Category</label>
+                    <select className="form-select" value={updateForm.category} onChange={(e) => setUpdateForm({ ...updateForm, category: e.target.value })}>
+                      <option value="Program Update">Program Update</option>
+                      <option value="Event Flash">Event Flash</option>
+                      <option value="Schedule Change">Schedule Change</option>
+                      <option value="Results">Results / Winners</option>
+                      <option value="Gallery Update">Gallery Update</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Priority</label>
+                    <select className="form-select" value={updateForm.priority} onChange={(e) => setUpdateForm({ ...updateForm, priority: e.target.value })}>
+                      <option value="normal">Normal</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Update Content / Message *</label>
+                  <textarea className="form-textarea" required rows={3} placeholder="Write the update details..." value={updateForm.content} onChange={(e) => setUpdateForm({ ...updateForm, content: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Optional Action Link</label>
+                  <input type="text" className="form-input" placeholder="https://..." value={updateForm.link_url} onChange={(e) => setUpdateForm({ ...updateForm, link_url: e.target.value })} />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" disabled={mediaSubmitting} onClick={() => setIsAddUpdateOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={mediaSubmitting}>{mediaSubmitting ? 'Publishing...' : 'Publish Update'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Link Social Media Post */}
+      {isAddSocialOpen && (
+        <div className="modal-overlay" onClick={() => !mediaSubmitting && setIsAddSocialOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Link Social Post to {program.name}</h3>
+              <button className="btn-icon" onClick={() => !mediaSubmitting && setIsAddSocialOpen(false)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleAddSocialPost}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label className="form-label">Platform</label>
+                    <select className="form-select" value={socialForm.platform} onChange={(e) => setSocialForm({ ...socialForm, platform: e.target.value })}>
+                      <option value="Instagram">Instagram</option>
+                      <option value="LinkedIn">LinkedIn</option>
+                      <option value="YouTube">YouTube</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Post Type</label>
+                    <select className="form-select" value={socialForm.post_type} onChange={(e) => setSocialForm({ ...socialForm, post_type: e.target.value })}>
+                      <option value="Post">Post</option>
+                      <option value="Reel">Reel / Short</option>
+                      <option value="Article">Article</option>
+                      <option value="Announcement">Announcement</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Post URL *</label>
+                  <input type="url" className="form-input" required placeholder="https://instagram.com/..." value={socialForm.post_url} onChange={(e) => setSocialForm({ ...socialForm, post_url: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Caption (Optional)</label>
+                  <textarea className="form-textarea" rows={2} value={socialForm.caption} onChange={(e) => setSocialForm({ ...socialForm, caption: e.target.value })} />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" disabled={mediaSubmitting} onClick={() => setIsAddSocialOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={mediaSubmitting}>{mediaSubmitting ? 'Saving...' : 'Link Post'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Add Program Sponsor */}
+      {isAddSponsorOpen && (
+        <div className="modal-overlay" onClick={() => !mediaSubmitting && setIsAddSponsorOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Add Sponsor for {program.name}</h3>
+              <button className="btn-icon" onClick={() => !mediaSubmitting && setIsAddSponsorOpen(false)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleAddSponsor}>
+              <div className="modal-body">
+                <div className="form-grid">
+                  <div className="form-group form-full">
+                    <label className="form-label">Sponsor / Organization Name *</label>
+                    <input type="text" className="form-input" required value={sponsorForm.sponsor_name} onChange={(e) => setSponsorForm({ ...sponsorForm, sponsor_name: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Sponsorship Tier</label>
+                    <select className="form-select" value={sponsorForm.sponsorship_type} onChange={(e) => setSponsorForm({ ...sponsorForm, sponsorship_type: e.target.value })}>
+                      <option value="Title Sponsor">Title Sponsor</option>
+                      <option value="Gold Sponsor">Gold Sponsor</option>
+                      <option value="Silver Sponsor">Silver Sponsor</option>
+                      <option value="Tech Partner">Tech Partner</option>
+                      <option value="Community Partner">Community Partner</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Amount (INR)</label>
+                    <input type="number" className="form-input" value={sponsorForm.amount} onChange={(e) => setSponsorForm({ ...sponsorForm, amount: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Contact Person</label>
+                    <input type="text" className="form-input" value={sponsorForm.contact_person} onChange={(e) => setSponsorForm({ ...sponsorForm, contact_person: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Phone</label>
+                    <input type="text" className="form-input" value={sponsorForm.phone} onChange={(e) => setSponsorForm({ ...sponsorForm, phone: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Sponsorship Date *</label>
+                    <input type="date" className="form-input" required value={sponsorForm.sponsorship_date} onChange={(e) => setSponsorForm({ ...sponsorForm, sponsorship_date: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Agreement File (Optional)</label>
+                    <input type="file" className="form-input" onChange={(e) => setSponsorAgreementFile(e.target.files?.[0] || null)} />
+                  </div>
+                  <div className="form-group form-full">
+                    <label className="form-label">Notes</label>
+                    <input type="text" className="form-input" value={sponsorForm.notes} onChange={(e) => setSponsorForm({ ...sponsorForm, notes: e.target.value })} />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" disabled={mediaSubmitting} onClick={() => setIsAddSponsorOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={mediaSubmitting}>{mediaSubmitting ? 'Saving...' : 'Save Sponsor'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

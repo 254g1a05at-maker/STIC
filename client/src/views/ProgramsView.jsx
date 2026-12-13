@@ -26,7 +26,8 @@ export default function ProgramsView({
   onSelectProgram,
   openAddTrigger,
   onCloseAddTrigger,
-  allMembers
+  allMembers,
+  onRefreshPrograms
 }) {
   const [programs, setPrograms] = useState([]);
   const [totalConducted, setTotalConducted] = useState(0);
@@ -60,6 +61,7 @@ export default function ProgramsView({
     coordinator_ids: []
   });
   const [posterFile, setPosterFile] = useState(null);
+  const [openHubAfterCreate, setOpenHubAfterCreate] = useState(false);
 
   // Coordinator Search & Tag Selection State
   const [coordSearchQuery, setCoordSearchQuery] = useState('');
@@ -213,17 +215,26 @@ export default function ProgramsView({
         data.append('poster', posterFile);
       }
 
+      let createdId = null;
       if (editingProgram) {
         await api.updateProgram(editingProgram.id, data);
-        showToast('success', 'Program Updated', `${formData.name} updated successfully.`);
+        showToast('success', 'Program Updated', `${formData.name} updated and synced across all sections.`);
       } else {
-        await api.createProgram(data);
-        showToast('success', 'Program Scheduled', `${formData.name} has been added to STIC programs.`);
+        const res = await api.createProgram(data);
+        createdId = res?.data?.id || null;
+        showToast('success', 'Program Scheduled & Synced', `${formData.name} now appears across all sections.`);
       }
 
       setIsFormOpen(false);
-      fetchPrograms();
+      await fetchPrograms();
+      if (onRefreshPrograms) onRefreshPrograms();
+      if (createdId && openHubAfterCreate && onSelectProgram) {
+        setOpenHubAfterCreate(false);
+        onSelectProgram(createdId);
+      }
+      setOpenHubAfterCreate(false);
     } catch (err) {
+      setOpenHubAfterCreate(false);
       showToast('error', 'Operation Failed', err.message);
     }
   };
@@ -234,7 +245,8 @@ export default function ProgramsView({
       await api.deleteProgram(deleteCandidate.id);
       showToast('success', 'Program Deleted', `"${deleteCandidate.name}" and associated records removed.`);
       setDeleteCandidate(null);
-      fetchPrograms();
+      await fetchPrograms();
+      if (onRefreshPrograms) onRefreshPrograms();
     } catch (err) {
       showToast('error', 'Deletion Error', err.message);
     }
@@ -911,11 +923,24 @@ export default function ProgramsView({
                 </div>
               </div>
 
-              <div className="modal-footer">
+              <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setIsFormOpen(false)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
+                {!editingProgram && (
+                  <button
+                    type="submit"
+                    className="btn btn-outline"
+                    onClick={() => setOpenHubAfterCreate(true)}
+                  >
+                    Save &amp; Manage Hub →
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  onClick={() => setOpenHubAfterCreate(false)}
+                >
                   {editingProgram ? 'Save Program' : 'Schedule Program'}
                 </button>
               </div>

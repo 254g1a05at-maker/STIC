@@ -1012,7 +1012,7 @@ export default function MembersView({ departments, showToast, openAddTrigger, on
                             Position #{index + 1}
                           </span>
                         </div>
-                        <div className="member-avatar" style={{ width: '140px', height: '140px', minWidth: '140px', minHeight: '140px', aspectRatio: '1 / 1', borderRadius: '50%', border: '4px solid var(--primary-light)', boxShadow: '0 8px 24px rgba(16, 185, 129, 0.3)', overflow: 'hidden', margin: '0 auto 16px', flexShrink: 0 }}>
+                        <div className="member-avatar" style={{ width: '140px', height: '140px', minWidth: '140px', minHeight: '140px', aspectRatio: '1 / 1', borderRadius: '50%', border: '3.5px solid #f97316', boxShadow: '0 8px 24px rgba(249, 115, 22, 0.28)', overflow: 'hidden', margin: '0 auto 16px', flexShrink: 0 }}>
                           {m.profile_photo ? (
                             <img src={m.profile_photo} alt={m.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
                           ) : (

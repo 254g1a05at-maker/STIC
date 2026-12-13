@@ -37,6 +37,8 @@ router.get('/', requireAuth, async (req, res) => {
         (SELECT COUNT(*) FROM photos WHERE program_id = p.id) as photo_count,
         (SELECT COUNT(*) FROM videos WHERE program_id = p.id) as video_count,
         (SELECT COUNT(*) FROM documents WHERE program_id = p.id) as doc_count,
+        (SELECT COUNT(*) FROM website_announcements WHERE program_id = p.id) as update_count,
+        (SELECT COUNT(*) FROM sponsors WHERE program_id = p.id) as sponsor_count,
         (SELECT COUNT(*) FROM program_coordinators WHERE program_id = p.id) as coordinator_count,
         (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE program_id = p.id AND type = 'Income') as total_income,
         (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE program_id = p.id AND type = 'Expense') as total_expense
@@ -183,7 +185,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     // 5. Finance Transactions (Income & Expense)
     const transactions = await db.prepare('SELECT * FROM transactions WHERE program_id = ? ORDER BY date DESC, id DESC').all(programId);
-    
+
     let totalIncome = 0;
     let totalExpense = 0;
     const incomeList = [];
@@ -208,6 +210,9 @@ router.get('/:id', requireAuth, async (req, res) => {
     // 7. Social Media Posts
     const socialPosts = await db.prepare('SELECT * FROM social_media_posts WHERE program_id = ? ORDER BY publication_date DESC, id DESC').all(programId);
 
+    // 8. Program Updates / Announcements
+    const updates = await db.prepare('SELECT * FROM website_announcements WHERE program_id = ? ORDER BY created_at DESC, id DESC').all(programId);
+
     return res.json({
       success: true,
       data: {
@@ -228,7 +233,8 @@ router.get('/:id', requireAuth, async (req, res) => {
           list: sponsors,
           total_amount: totalSponsorship
         },
-        social_media: socialPosts
+        social_media: socialPosts,
+        updates
       }
     });
   } catch (err) {

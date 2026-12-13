@@ -159,7 +159,7 @@ export default function VideosView({ showToast, allPrograms }) {
                 height: '44px',
                 borderRadius: '12px',
                 background: 'rgba(56, 189, 248, 0.12)',
-                border: '1px solid rgba(56, 189, 248, 0.25)',
+                border: '1px solid rgba(249, 115, 22, 0.4)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -190,7 +190,7 @@ export default function VideosView({ showToast, allPrograms }) {
         <div
           style={{
             background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(56, 189, 248, 0.05) 50%, rgba(249, 115, 22, 0.06) 100%)',
-            border: '1px solid rgba(16, 185, 129, 0.35)',
+            border: '1.5px solid rgba(249, 115, 22, 0.48)',
             borderRadius: 'var(--radius-xl)',
             padding: '24px',
             boxShadow: '0 12px 36px rgba(0,0,0,0.25)',
@@ -553,7 +553,7 @@ export default function VideosView({ showToast, allPrograms }) {
           <div
             className="modal-card"
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '1120px', width: '95vw', padding: 0, overflow: 'hidden', background: '#090d16', border: '1px solid rgba(56, 189, 248, 0.3)' }}
+            style={{ maxWidth: '1120px', width: '95vw', padding: 0, overflow: 'hidden', background: '#090d16', border: '1.5px solid rgba(249, 115, 22, 0.5)' }}
           >
             <ClubAnimationStudio onClose={() => setIsStudioModalOpen(false)} autoPlay={true} />
           </div>

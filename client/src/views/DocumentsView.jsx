@@ -22,12 +22,20 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 
-export default function DocumentsView({ showToast }) {
+export default function DocumentsView({ showToast, allPrograms = [] }) {
   // Custom Uploaded Templates state
   const [customTemplates, setCustomTemplates] = useState([]);
   const [customLoading, setCustomLoading] = useState(false);
 
-  // Active Tab: 'custom' (My Templates Library), 'use-custom' (Paste Matter & Generate)
+  // Program Documents Archive state (synced with Programs & Events)
+  const [programDocs, setProgramDocs] = useState([]);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [selectedProgramFilter, setSelectedProgramFilter] = useState('');
+  const [isDocUploadOpen, setIsDocUploadOpen] = useState(false);
+  const [docForm, setDocForm] = useState({ program_id: '', title: '', category: 'Report', description: '', file: null });
+  const [docUploading, setDocUploading] = useState(false);
+
+  // Active Tab: 'custom' | 'program-docs' | 'use-custom'
   const [activeTab, setActiveTab] = useState('custom');
 
   // Currently selected custom template
@@ -53,10 +61,65 @@ export default function DocumentsView({ showToast }) {
 
   const matterRef = useRef(null);
 
-  // Fetch custom templates on load
+  // Fetch custom templates & program documents
   useEffect(() => {
     fetchCustomTemplates();
   }, []);
+
+  useEffect(() => {
+    fetchProgramDocuments();
+  }, [selectedProgramFilter]);
+
+  const fetchProgramDocuments = async () => {
+    try {
+      setDocsLoading(true);
+      const params = {};
+      if (selectedProgramFilter) params.program_id = selectedProgramFilter;
+      const res = await api.getDocuments(params);
+      setProgramDocs(res.data || []);
+    } catch (err) {
+      showToast('error', 'Error loading documents', err.message);
+    } finally {
+      setDocsLoading(false);
+    }
+  };
+
+  const handleProgramDocUpload = async (e) => {
+    e.preventDefault();
+    if (!docForm.file) {
+      showToast('error', 'File Required', 'Please select a document file to upload.');
+      return;
+    }
+    try {
+      setDocUploading(true);
+      const fd = new FormData();
+      if (docForm.program_id) fd.append('program_id', docForm.program_id);
+      if (docForm.title.trim()) fd.append('title', docForm.title.trim());
+      fd.append('category', docForm.category || 'Report');
+      if (docForm.description.trim()) fd.append('description', docForm.description.trim());
+      fd.append('file', docForm.file);
+      await api.uploadDocument(fd);
+      showToast('success', 'Document Uploaded', 'Document added and synced.');
+      setIsDocUploadOpen(false);
+      setDocForm({ program_id: '', title: '', category: 'Report', description: '', file: null });
+      fetchProgramDocuments();
+    } catch (err) {
+      showToast('error', 'Upload Failed', err.message);
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
+  const handleDeleteProgramDoc = async (docId) => {
+    if (!window.confirm('Delete this document?')) return;
+    try {
+      await api.deleteDocument(docId);
+      showToast('success', 'Document Deleted', 'Document removed.');
+      fetchProgramDocuments();
+    } catch (err) {
+      showToast('error', 'Delete Failed', err.message);
+    }
+  };
 
   const fetchCustomTemplates = async (selectId = null) => {
     try {
@@ -274,6 +337,14 @@ export default function DocumentsView({ showToast }) {
           >
             <FileCode size={16} />
             <span>My Templates ({customTemplates.length})</span>
+          </button>
+
+          <button
+            className={`tab-btn ${activeTab === 'program-docs' ? 'active' : ''}`}
+            onClick={() => setActiveTab('program-docs')}
+          >
+            <FileText size={16} />
+            <span>Program Documents ({programDocs.length})</span>
           </button>
 
           {selectedCustomTemplate && (
@@ -620,6 +691,167 @@ The Sustainable Technology & Innovation Club successfully organized a technical 
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* 3. PROGRAM DOCUMENTS ARCHIVE (SYNCED WITH PROGRAMS & EVENTS) */}
+      {/* ============================================================ */}
+      {activeTab === 'program-docs' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                Program Documents &amp; Archives ({programDocs.length})
+              </h3>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                Automatically synced with every program created in Programs &amp; Events.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                className="filter-select"
+                value={selectedProgramFilter}
+                onChange={(e) => setSelectedProgramFilter(e.target.value)}
+              >
+                <option value="">All Programs ({allPrograms?.length || 0})</option>
+                {(allPrograms || []).map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.program_code})</option>
+                ))}
+              </select>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setDocForm({ program_id: selectedProgramFilter || '', title: '', category: 'Report', description: '', file: null });
+                  setIsDocUploadOpen(true);
+                }}
+              >
+                <Upload size={14} /> Upload Program Doc
+              </button>
+            </div>
+          </div>
+
+          {docsLoading ? (
+            <div style={{ padding: '48px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading documents...</div>
+          ) : programDocs.length === 0 ? (
+            <div className="stic-card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-subtle)' }}>
+              No documents found for this filter. Upload a document here or directly inside any Program Hub.
+            </div>
+          ) : (
+            <div className="table-responsive stic-card" style={{ padding: 0 }}>
+              <table className="stic-table">
+                <thead>
+                  <tr>
+                    <th>Document Title</th>
+                    <th>Program</th>
+                    <th>Category</th>
+                    <th>File</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {programDocs.map((doc) => (
+                    <tr key={doc.id}>
+                      <td>
+                        <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{doc.title}</div>
+                        {doc.description && <div style={{ fontSize: '0.74rem', color: 'var(--text-subtle)' }}>{doc.description}</div>}
+                      </td>
+                      <td style={{ fontSize: '0.82rem', color: 'var(--primary-light)', fontWeight: 600 }}>
+                        {doc.program_name ? `${doc.program_name} (${doc.program_code})` : 'General STIC'}
+                      </td>
+                      <td><span className="badge badge-info">{doc.category}</span></td>
+                      <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{doc.file_name}</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <a href={doc.file_url} download={doc.file_name} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                            <Download size={13} /> Download
+                          </a>
+                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteProgramDoc(doc.id)}>
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal: Upload Program Document */}
+      {isDocUploadOpen && (
+        <div className="modal-overlay" onClick={() => !docUploading && setIsDocUploadOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Upload Program Document</h3>
+              <button className="btn-icon" onClick={() => !docUploading && setIsDocUploadOpen(false)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleProgramDocUpload}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group">
+                  <label className="form-label">Select Specific Program</label>
+                  <select
+                    className="form-control"
+                    value={docForm.program_id}
+                    onChange={(e) => setDocForm({ ...docForm, program_id: e.target.value })}
+                  >
+                    <option value="">General STIC Archive (No Specific Program)</option>
+                    {(allPrograms || []).map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.program_code})</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Document File *</label>
+                  <input
+                    type="file"
+                    required
+                    className="form-control"
+                    onChange={(e) => setDocForm({ ...docForm, file: e.target.files?.[0] || null })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Document Title (Optional — leave blank to use filename)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="Enter title or skip..."
+                    value={docForm.title}
+                    onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Category</label>
+                  <select
+                    className="form-control"
+                    value={docForm.category}
+                    onChange={(e) => setDocForm({ ...docForm, category: e.target.value })}
+                  >
+                    <option value="Report">Report</option>
+                    <option value="Documentation">Documentation</option>
+                    <option value="Proposal">Proposal / Permission</option>
+                    <option value="Certificate">Certificate</option>
+                    <option value="Notice">Circular / Notice</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Description (Optional)</label>
+                  <textarea
+                    className="form-textarea"
+                    rows={2}
+                    value={docForm.description}
+                    onChange={(e) => setDocForm({ ...docForm, description: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" disabled={docUploading} onClick={() => setIsDocUploadOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={docUploading}>{docUploading ? 'Uploading...' : 'Upload Document'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

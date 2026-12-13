@@ -378,6 +378,7 @@ export default function App() {
             <ProgramsView
               showToast={showToast}
               allMembers={allMembers}
+              onRefreshPrograms={loadInitialData}
               onSelectProgram={(id) => {
                 setSelectedProgramId(id);
                 setCurrentView('program-detail');
@@ -393,6 +394,7 @@ export default function App() {
               onBack={() => setCurrentView('programs')}
               showToast={showToast}
               allMembers={allMembers}
+              onRefreshPrograms={loadInitialData}
               onFinanceChange={fetchStats}
             />
           )}

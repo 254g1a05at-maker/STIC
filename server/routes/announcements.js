@@ -4,18 +4,27 @@ const { db } = require('../db');
 const { requireAuth, checkPermission } = require('../auth');
 const { logActivity } = require('../activity');
 
-// GET /api/announcements (list all announcements)
+// GET /api/announcements (list all announcements, optionally filtered by activeOnly or program_id)
 router.get('/', async (req, res) => {
   try {
-    const { activeOnly } = req.query;
-    let query = 'SELECT * FROM website_announcements';
+    const { activeOnly, program_id } = req.query;
+    let query = `
+      SELECT a.*, p.name as program_name, p.program_code
+      FROM website_announcements a
+      LEFT JOIN programs p ON a.program_id = p.id
+      WHERE 1=1
+    `;
     const params = [];
 
     if (activeOnly === 'true') {
-      query += ' WHERE is_active = 1';
+      query += ' AND a.is_active = 1';
+    }
+    if (program_id) {
+      query += ' AND a.program_id = ?';
+      params.push(Number(program_id));
     }
 
-    query += ' ORDER BY display_order ASC, created_at DESC';
+    query += ' ORDER BY a.display_order ASC, a.created_at DESC';
 
     const announcements = await db.prepare(query).all(...params);
     return res.json({ success: true, data: announcements });
@@ -25,29 +34,32 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/announcements (create announcement)
+// POST /api/announcements (create announcement or program update)
 router.post('/', requireAuth, checkPermission('manage_announcements'), async (req, res) => {
   try {
-    const { title, content, category, priority, link_url, link_label, display_order, is_active } = req.body;
+    const { program_id, title, content, category, priority, link_url, link_label, display_order, is_active } = req.body;
 
     if (!title || !title.trim()) {
-      return res.status(400).json({ success: false, message: 'Announcement title is required.' });
+      return res.status(400).json({ success: false, message: 'Title is required.' });
     }
 
     if (!content || !content.trim()) {
-      return res.status(400).json({ success: false, message: 'Announcement content description is required.' });
+      return res.status(400).json({ success: false, message: 'Content description is required.' });
     }
+
+    const progId = program_id ? Number(program_id) : null;
 
     const stmt = db.prepare(`
       INSERT INTO website_announcements 
-      (title, content, category, priority, link_url, link_label, display_order, is_active, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (program_id, title, content, category, priority, link_url, link_label, display_order, is_active, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = await stmt.run(
+      progId,
       title.trim(),
       content.trim(),
-      category || 'Announcement',
+      category || (progId ? 'Program Update' : 'Announcement'),
       priority || 'normal',
       link_url ? link_url.trim() : null,
       link_label ? link_label.trim() : null,
@@ -56,17 +68,22 @@ router.post('/', requireAuth, checkPermission('manage_announcements'), async (re
       req.user.full_name || req.user.role
     );
 
-    const created = await db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(result.lastInsertRowid);
+    const created = await db.prepare(`
+      SELECT a.*, p.name as program_name, p.program_code
+      FROM website_announcements a
+      LEFT JOIN programs p ON a.program_id = p.id
+      WHERE a.id = ?
+    `).get(result.lastInsertRowid);
     logActivity(req, {
-      department: 'Website & Announcements',
+      department: progId ? 'Programs & Updates' : 'Website & Announcements',
       action: 'Created',
-      change: `Created announcement "${title}" (${category || 'Announcement'})`,
+      change: `Created ${progId ? 'program update' : 'announcement'} "${title}" (${category || (progId ? 'Program Update' : 'Announcement')})`,
       new_value: created
     });
 
     return res.status(201).json({
       success: true,
-      message: 'Website announcement published successfully.',
+      message: progId ? 'Program update published successfully.' : 'Website announcement published successfully.',
       data: created
     });
   } catch (err) {
@@ -75,11 +92,11 @@ router.post('/', requireAuth, checkPermission('manage_announcements'), async (re
   }
 });
 
-// PUT /api/announcements/:id (update announcement)
+// PUT /api/announcements/:id (update announcement / program update)
 router.put('/:id', requireAuth, checkPermission('manage_announcements'), async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, content, category, priority, link_url, link_label, display_order, is_active } = req.body;
+    const { program_id, title, content, category, priority, link_url, link_label, display_order, is_active } = req.body;
 
     const existing = await db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(id);
     if (!existing) {
@@ -88,12 +105,13 @@ router.put('/:id', requireAuth, checkPermission('manage_announcements'), async (
 
     const stmt = db.prepare(`
       UPDATE website_announcements
-      SET title = ?, content = ?, category = ?, priority = ?, link_url = ?, link_label = ?, 
+      SET program_id = ?, title = ?, content = ?, category = ?, priority = ?, link_url = ?, link_label = ?, 
           display_order = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
     await stmt.run(
+      program_id !== undefined ? (program_id ? Number(program_id) : null) : existing.program_id,
       title ? title.trim() : existing.title,
       content ? content.trim() : existing.content,
       category || existing.category,
@@ -105,7 +123,12 @@ router.put('/:id', requireAuth, checkPermission('manage_announcements'), async (
       id
     );
 
-    const updated = await db.prepare('SELECT * FROM website_announcements WHERE id = ?').get(id);
+    const updated = await db.prepare(`
+      SELECT a.*, p.name as program_name, p.program_code
+      FROM website_announcements a
+      LEFT JOIN programs p ON a.program_id = p.id
+      WHERE a.id = ?
+    `).get(id);
 
     logActivity(req, {
       department: 'Website & Announcements',

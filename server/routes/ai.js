@@ -34,6 +34,7 @@ async function resolveAiProviders() {
     if (!val) continue;
     if (val.startsWith('gsk_') || upper === 'GROQ_API_KEY' || upper === 'GROQ_KEY' || upper === 'GROQ_API') {
       addProvider('groq', GROQ_URL, GROQ_MODEL, val);
+      addProvider('groq-fast', GROQ_URL, 'llama-3.1-8b-instant', val);
     }
   }
 
@@ -58,9 +59,15 @@ async function resolveAiProviders() {
     }
   }
   if (openAiKey) {
-    if (openAiKey.startsWith('gsk_')) addProvider('groq', GROQ_URL, GROQ_MODEL, openAiKey);
-    else if (openAiKey.startsWith('AIza')) addProvider('gemini', GEMINI_URL, GEMINI_MODEL, openAiKey);
-    else addProvider('openai', OPENAI_URL, OPENAI_MODEL, openAiKey);
+    if (openAiKey.startsWith('gsk_')) {
+      addProvider('groq', GROQ_URL, GROQ_MODEL, openAiKey);
+      addProvider('groq-fast', GROQ_URL, 'llama-3.1-8b-instant', openAiKey);
+    } else if (openAiKey.startsWith('AIza')) {
+      addProvider('gemini', GEMINI_URL, GEMINI_MODEL, openAiKey);
+    } else if (providers.length === 0) {
+      // Only fall back to OpenAI if no free Groq/Gemini provider was configured
+      addProvider('openai', OPENAI_URL, OPENAI_MODEL, openAiKey);
+    }
   }
 
   return providers;
@@ -82,13 +89,15 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         { role: 'user', content: userPrompt }
       ];
 
+  // Avoid same-key dedupe blocking groq-fast fallback model
   let lastError = null;
   for (const provider of providers) {
     try {
+      const safeMaxTokens = provider.name.startsWith('groq') ? Math.min(maxTokens, 1600) : maxTokens;
       const body = {
         model: provider.model,
         temperature,
-        max_tokens: maxTokens,
+        max_tokens: safeMaxTokens,
         messages: chatMessages
       };
       if (jsonMode) {
@@ -99,6 +108,7 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'User-Agent': 'STIC-Portal/1.0',
           Authorization: `Bearer ${provider.key}`
         },
         body: JSON.stringify(body)
@@ -107,18 +117,23 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         const errCode = data?.error?.code || data?.error?.type || '';
-        console.error(`[STIC AI ${provider.name.toUpperCase()} ERROR]`, response.status, errCode, data?.error?.message || 'Unknown error');
+        const errDetail = data?.error?.message || `HTTP ${response.status}`;
+        console.error(`[STIC AI ${provider.name.toUpperCase()} ERROR]`, response.status, errCode, errDetail);
 
         if (errCode === 'insufficient_quota' || errCode === 'credit_balance_exhausted') {
-          lastError = new Error('STIC - AI service is currently unavailable. Please contact the administrator.');
+          lastError = new Error('STIC - AI credits exhausted. Please contact the administrator.');
           lastError.status = 503;
           lastError.code = 'INSUFFICIENT_QUOTA';
+        } else if (response.status === 401 || errCode === 'invalid_api_key') {
+          lastError = new Error(`STIC - AI authorization rejected by ${provider.name.toUpperCase()}. Please verify the server environment key.`);
+          lastError.status = 401;
+          lastError.code = 'INVALID_API_KEY';
         } else if (response.status === 429) {
           lastError = new Error('STIC - AI is busy right now. Please wait a few seconds and try again.');
           lastError.status = 429;
           lastError.code = 'RATE_LIMIT';
         } else {
-          lastError = new Error('STIC - AI service could not respond right now. Please try again shortly.');
+          lastError = new Error(`STIC - AI (${provider.name}) error: ${errDetail}`);
           lastError.status = 502;
           lastError.code = 'AI_UPSTREAM_ERROR';
         }

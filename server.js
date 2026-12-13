@@ -55,6 +55,8 @@ app.get('/api/health', (req, res) => {
     app: 'STIC – Innovate. Sustain. Impact.',
     database: isPg ? 'neon-postgres' : 'sqlite',
     mediaStorage: isCloudinaryEnabled() ? 'cloudinary' : 'local',
+    aiGroq: Boolean((process.env.GROQ_API_KEY || '').trim()),
+    aiGemini: Boolean((process.env.GEMINI_API_KEY || '').trim()),
     time: new Date().toISOString()
   });
 });

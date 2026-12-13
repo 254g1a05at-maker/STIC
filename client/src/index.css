@@ -15,19 +15,19 @@
   --accent-purple: #8b5cf6;
   --accent-purple-soft: rgba(139, 92, 246, 0.12);
 
-  --bg-app: #080f1e;
-  --bg-sidebar: #0c162c;
-  --bg-surface: #101c36;
-  --bg-surface-elevated: #162648;
-  --bg-surface-hover: #1c305c;
-  --bg-input: #0a1324;
+  --bg-app: #000000;
+  --bg-sidebar: #050507;
+  --bg-surface: #0a0a0d;
+  --bg-surface-elevated: #121216;
+  --bg-surface-hover: #1a1a20;
+  --bg-input: #050507;
   
   --border-subtle: rgba(234, 88, 12, 0.78);
   --border-highlight: #fb923c;
 
-  --text-main: #f0f6ff;
-  --text-muted: #cbd5e1;
-  --text-subtle: #94a3b8;
+  --text-main: #f8fafc;
+  --text-muted: #d4d4d8;
+  --text-subtle: #a1a1aa;
   --text-primary: #38bdf8;
 
   --radius-sm: 6px;
@@ -392,7 +392,7 @@ img {
 .sidebar-footer {
   padding: 16px;
   border-top: 1px solid var(--border-subtle);
-  background-color: rgba(10, 15, 26, 0.4);
+  background-color: rgba(0, 0, 0, 0.72);
 }
 
 .user-mini-card {
@@ -456,7 +456,7 @@ img {
 /* Header */
 .top-header {
   height: var(--header-height);
-  background: rgba(15, 23, 42, 0.96);
+  background: rgba(5, 5, 7, 0.96);
   border-bottom: 1.5px solid #ea580c;
   display: flex;
   align-items: center;
@@ -911,7 +911,7 @@ img {
 
 .stic-table th {
   padding: 14px 20px;
-  background-color: rgba(15, 23, 42, 0.6);
+  background-color: rgba(10, 10, 13, 0.95);
   color: var(--text-muted);
   font-weight: 700;
   font-size: 0.78rem;
@@ -1102,7 +1102,7 @@ img {
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  background-color: var(--bg-surface-elevated, #1a2a44);
+  background-color: var(--bg-surface-elevated, #121216);
   border-bottom-left-radius: var(--radius-xl);
   border-bottom-right-radius: var(--radius-xl);
   flex-shrink: 0;
@@ -1780,7 +1780,7 @@ img {
   top: calc(100% + 6px);
   right: 0;
   width: 190px;
-  background: #0f172a;
+  background: #0a0a0d;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.4);
@@ -1831,7 +1831,7 @@ img {
   overflow-y: auto;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(10, 10, 13, 0.92);
   margin-top: 12px;
 }
 
@@ -1864,7 +1864,7 @@ img {
   min-height: 100vh;
   width: 100%;
   display: flex;
-  background-color: #070b12;
+  background-color: #000000;
   position: relative;
   overflow-x: hidden;
 }
@@ -2161,7 +2161,7 @@ img {
 .theme-switch-pill {
   display: inline-flex;
   align-items: center;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(10, 10, 13, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 999px;
   padding: 4px;
@@ -2452,7 +2452,7 @@ img {
    ========================================================================== */
 
 .dashboard-hero-card {
-  background: linear-gradient(135deg, rgba(19, 31, 51, 0.96) 0%, rgba(15, 23, 42, 0.98) 100%);
+  background: linear-gradient(135deg, #0b0b0e 0%, #000000 100%);
   border: 2px solid #ea580c;
   border-radius: var(--radius-xl);
   padding: 28px 32px;
@@ -2971,7 +2971,7 @@ img {
   left: 0;
   right: 0;
   height: 64px;
-  background: rgba(12, 22, 44, 0.97);
+  background: rgba(5, 5, 7, 0.98);
   border-top: 1px solid var(--border-subtle);
   z-index: 95;
   box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.4);
@@ -3808,7 +3808,7 @@ img {
 }
 
 .stic-ai-code-block {
-  background: #0f172a;
+  background: #050507;
   color: #f8fafc;
   padding: 10px;
   border-radius: 8px;

@@ -45,6 +45,7 @@ export default function ClubAnimationStudio({
 
   // Playback timer ref
   const lastTimestampRef = useRef(null);
+  const lastUiSyncRef = useRef(0);
   const currentTimeRef = useRef(0);
   const isPlayingRef = useRef(autoPlay);
   const completedRef = useRef(false);
@@ -1013,42 +1014,57 @@ export default function ClubAnimationStudio({
     ctx.restore();
   }, [duration, seamless, theme, easeOutCubic, easeInOutCubic, drawEmblemCard, drawTwoToneCentered]);
 
-  // Main animation ticker
+  // Main animation ticker (stops rAF completely when paused/completed to preserve 60fps UI responsiveness)
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || activeTab !== 'remastered') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
+    // Render current frame right away
+    drawFrame(ctx, canvas.width, canvas.height, currentTimeRef.current);
+
+    if (!isPlaying) return;
+
+    lastTimestampRef.current = null;
     const render = (timestamp) => {
-      if (!lastTimestampRef.current) lastTimestampRef.current = timestamp;
-      const delta = (timestamp - lastTimestampRef.current) / 1000;
-      lastTimestampRef.current = timestamp;
-
-      if (isPlayingRef.current) {
-        let nextTime = currentTimeRef.current + delta;
-        if (nextTime >= duration) {
-          if (isIntro && onComplete) {
-            if (!completedRef.current) {
-              completedRef.current = true;
-              onComplete();
-            }
-            return;
-          }
-          // Smoothly rest on the completed Scene 5 ending picture (t = duration)
-          completedRef.current = true;
-          isPlayingRef.current = false;
-          setIsPlaying(false);
-          currentTimeRef.current = duration;
-          setCurrentTime(duration);
-        } else {
-          currentTimeRef.current = nextTime;
-          setCurrentTime(nextTime);
-          playSoundAtTime(nextTime);
-        }
+      if (!isPlayingRef.current) return;
+      if (document.hidden) {
+        lastTimestampRef.current = null;
+        animFrameRef.current = requestAnimationFrame(render);
+        return;
       }
 
-      drawFrame(ctx, canvas.width, canvas.height, currentTimeRef.current);
+      if (!lastTimestampRef.current) lastTimestampRef.current = timestamp;
+      const delta = Math.min((timestamp - lastTimestampRef.current) / 1000, 0.1);
+      lastTimestampRef.current = timestamp;
+
+      const nextTime = currentTimeRef.current + delta;
+      if (nextTime >= duration) {
+        if (isIntro && onComplete) {
+          if (!completedRef.current) {
+            completedRef.current = true;
+            onComplete();
+          }
+          return;
+        }
+        completedRef.current = true;
+        isPlayingRef.current = false;
+        currentTimeRef.current = duration;
+        drawFrame(ctx, canvas.width, canvas.height, duration);
+        setIsPlaying(false);
+        if (!seamless) setCurrentTime(duration);
+        return;
+      }
+
+      currentTimeRef.current = nextTime;
+      if (!seamless && timestamp - lastUiSyncRef.current >= 100) {
+        lastUiSyncRef.current = timestamp;
+        setCurrentTime(nextTime);
+      }
+      playSoundAtTime(nextTime);
+      drawFrame(ctx, canvas.width, canvas.height, nextTime);
       animFrameRef.current = requestAnimationFrame(render);
     };
 
@@ -1057,7 +1073,7 @@ export default function ClubAnimationStudio({
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [loaded, duration, drawFrame, playSoundAtTime, isIntro, onComplete]);
+  }, [loaded, isPlaying, activeTab, duration, drawFrame, playSoundAtTime, isIntro, seamless, onComplete]);
 
   const handleTogglePlay = () => {
     if (!isPlayingRef.current && completedRef.current) {
@@ -1082,12 +1098,22 @@ export default function ClubAnimationStudio({
     const newTime = parseFloat(e.target.value);
     currentTimeRef.current = newTime;
     setCurrentTime(newTime);
+    const canvas = canvasRef.current;
+    if (canvas && !isPlayingRef.current) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) drawFrame(ctx, canvas.width, canvas.height, newTime);
+    }
   };
 
   const jumpToScene = (tVal) => {
     currentTimeRef.current = tVal;
     setCurrentTime(tVal);
     playSoundAtTime(tVal + 0.02);
+    const canvas = canvasRef.current;
+    if (canvas && !isPlayingRef.current) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) drawFrame(ctx, canvas.width, canvas.height, tVal);
+    }
   };
 
   const handleToggleFullscreen = () => {
@@ -1204,8 +1230,8 @@ export default function ClubAnimationStudio({
       >
         <canvas
           ref={canvasRef}
-          width={3840}
-          height={2160}
+          width={1280}
+          height={720}
           style={{
             width: '100%',
             height: '100%',
@@ -1241,8 +1267,8 @@ export default function ClubAnimationStudio({
       >
         <canvas
           ref={canvasRef}
-          width={3840}
-          height={2160}
+          width={1920}
+          height={1080}
           style={{
             width: '100%',
             height: '100%',
@@ -1256,8 +1282,7 @@ export default function ClubAnimationStudio({
             bottom: '28px',
             left: '50%',
             transform: 'translateX(-50%)',
-            background: 'rgba(15, 23, 42, 0.92)',
-            backdropFilter: 'blur(14px)',
+            background: 'rgba(15, 23, 42, 0.96)',
             border: '1px solid rgba(255, 255, 255, 0.14)',
             borderRadius: '999px',
             padding: '10px 20px',
@@ -1485,8 +1510,8 @@ export default function ClubAnimationStudio({
           <>
             <canvas
               ref={canvasRef}
-              width={3840}
-              height={2160}
+              width={1280}
+              height={720}
               style={{
                 width: '100%',
                 height: '100%',

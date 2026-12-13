@@ -1,29 +1,36 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { authState, api } from './api';
 import { Monitor, Smartphone } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import TopHeader from './components/TopHeader';
 import MobileBottomNav from './components/MobileBottomNav';
 import Toast from './components/Toast';
-import ClubAnimationStudio from './components/ClubAnimationStudio';
-import HodWelcomeTransition from './components/HodWelcomeTransition';
 import SiteFooter from './components/SiteFooter';
 
 import LoginView from './views/LoginView';
-import DashboardView from './views/DashboardView';
-import MembersView from './views/MembersView';
-import DepartmentsView from './views/DepartmentsView';
-import ProgramsView from './views/ProgramsView';
-import ProgramDetailView from './views/ProgramDetailView';
-import PhotosView from './views/PhotosView';
-import VideosView from './views/VideosView';
-import DocumentsView from './views/DocumentsView';
-import FinanceView from './views/FinanceView';
-import SponsorsView from './views/SponsorsView';
-import CoordinatorsView from './views/CoordinatorsView';
-import SearchView from './views/SearchView';
-import ActivityLogView from './views/ActivityLogView';
-import SettingsView from './views/SettingsView';
+
+const ClubAnimationStudio = lazy(() => import('./components/ClubAnimationStudio'));
+const HodWelcomeTransition = lazy(() => import('./components/HodWelcomeTransition'));
+const DashboardView = lazy(() => import('./views/DashboardView'));
+const MembersView = lazy(() => import('./views/MembersView'));
+const DepartmentsView = lazy(() => import('./views/DepartmentsView'));
+const ProgramsView = lazy(() => import('./views/ProgramsView'));
+const ProgramDetailView = lazy(() => import('./views/ProgramDetailView'));
+const PhotosView = lazy(() => import('./views/PhotosView'));
+const VideosView = lazy(() => import('./views/VideosView'));
+const DocumentsView = lazy(() => import('./views/DocumentsView'));
+const FinanceView = lazy(() => import('./views/FinanceView'));
+const SponsorsView = lazy(() => import('./views/SponsorsView'));
+const CoordinatorsView = lazy(() => import('./views/CoordinatorsView'));
+const SearchView = lazy(() => import('./views/SearchView'));
+const ActivityLogView = lazy(() => import('./views/ActivityLogView'));
+const SettingsView = lazy(() => import('./views/SettingsView'));
+
+const ViewLoadingFallback = () => (
+  <div style={{ padding: '64px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+    <div style={{ display: 'inline-block', width: '30px', height: '30px', border: '3px solid var(--border-subtle)', borderTopColor: 'var(--primary-light)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+  </div>
+);
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -262,11 +269,13 @@ export default function App() {
 
   if (showIntro) {
     return (
-      <ClubAnimationStudio
-        isIntro={true}
-        autoPlay={true}
-        onComplete={() => setShowIntro(false)}
-      />
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <ClubAnimationStudio
+          isIntro={true}
+          autoPlay={true}
+          onComplete={() => setShowIntro(false)}
+        />
+      </Suspense>
     );
   }
 
@@ -337,6 +346,7 @@ export default function App() {
         {/* View Router */}
         <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
           <ErrorBoundary currentView={currentView}>
+          <Suspense fallback={<ViewLoadingFallback />}>
           {currentView === 'dashboard' && (
             <DashboardView
               stats={stats}
@@ -502,6 +512,7 @@ export default function App() {
               onRefreshStats={loadInitialData}
             />
           )}
+          </Suspense>
           </ErrorBoundary>
         </main>
 
@@ -514,7 +525,7 @@ export default function App() {
           currentView={currentView}
           setView={(v) => {
             setCurrentView(v);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: 'auto' });
           }}
           onOpenMenu={() => setMobileOpen(true)}
           stats={stats}
@@ -539,12 +550,14 @@ export default function App() {
 
       {/* Special HOD Presidential Salute Pop Welcome Transition */}
       {showHodWelcome && (
-        <HodWelcomeTransition
-          onComplete={() => {
-            setShowHodWelcome(false);
-            showToast('success', 'Welcome back, Head of the Department 🫡', 'Executive CSE Department Head portal active.');
-          }}
-        />
+        <Suspense fallback={null}>
+          <HodWelcomeTransition
+            onComplete={() => {
+              setShowHodWelcome(false);
+              showToast('success', 'Welcome back, Head of the Department 🫡', 'Executive CSE Department Head portal active.');
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

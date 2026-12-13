@@ -293,10 +293,9 @@ export default function LoginView({
             width: '100%',
             padding: isMobile ? '24px 20px' : '28px 26px',
             borderRadius: '22px',
-            background: theme === 'light' ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.62)',
+            background: theme === 'light' ? 'rgba(255, 255, 255, 0.98)' : 'rgba(15, 23, 42, 0.92)',
             border: theme === 'light' ? '1px solid rgba(226, 232, 240, 0.95)' : '1px solid rgba(51, 65, 85, 0.65)',
-            boxShadow: theme === 'light' ? '0 20px 50px rgba(15, 23, 42, 0.06)' : '0 20px 50px rgba(0, 0, 0, 0.35)',
-            backdropFilter: 'blur(14px)'
+            boxShadow: theme === 'light' ? '0 20px 50px rgba(15, 23, 42, 0.06)' : '0 20px 50px rgba(0, 0, 0, 0.35)'
           }}
         >
           {/* Mobile Header Banner with Logo */}

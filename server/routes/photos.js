@@ -61,13 +61,15 @@ router.post('/', requireAuth, upload.array('photo', 10), async (req, res) => {
       VALUES (?, ?, ?, ?, ?, 0)
     `);
 
-    // Handle uploaded files
+    const cleanCaption = typeof caption === 'string' ? caption.trim() : '';
+
+    // Handle uploaded files (keep title/caption empty if user chose to skip it)
     if (req.files && req.files.length > 0) {
       for (const file of req.files) {
         const fileUrl = await saveUploadedFile(file, 'photos');
         const result = await insertStmt.run(
           progId,
-          caption ? caption.trim() : file.originalname,
+          cleanCaption,
           fileUrl,
           file.originalname,
           req.user.username
@@ -75,14 +77,14 @@ router.post('/', requireAuth, upload.array('photo', 10), async (req, res) => {
         insertedPhotos.push({
           id: result.lastInsertRowid,
           photo_url: fileUrl,
-          caption: caption || file.originalname
+          caption: cleanCaption
         });
       }
     } else if (photo_url && photo_url.trim()) {
       // Or external photo URL
       const result = await insertStmt.run(
         progId,
-        caption ? caption.trim() : 'Program Photograph',
+        cleanCaption,
         photo_url.trim(),
         path.basename(photo_url.trim()),
         req.user.username
@@ -90,7 +92,7 @@ router.post('/', requireAuth, upload.array('photo', 10), async (req, res) => {
       insertedPhotos.push({
         id: result.lastInsertRowid,
         photo_url: photo_url.trim(),
-        caption: caption || 'Program Photograph'
+        caption: cleanCaption
       });
     } else {
       return res.status(400).json({ success: false, message: 'No photo file or URL provided.' });
@@ -99,7 +101,7 @@ router.post('/', requireAuth, upload.array('photo', 10), async (req, res) => {
     logActivity(req, {
       department: 'Photos Gallery',
       action: 'Created',
-      change: `Uploaded ${insertedPhotos.length} photo(s): ${insertedPhotos.map(p => p.caption).join(', ')}`,
+      change: `Uploaded ${insertedPhotos.length} photo(s)${cleanCaption ? `: ${cleanCaption}` : ''}`,
       new_value: insertedPhotos
     });
 

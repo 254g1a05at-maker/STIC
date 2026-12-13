@@ -1321,6 +1321,10 @@ async function initDb() {
     await ensureDepartmentsAndLeads(db);
   }
 
+  try {
+    await db.prepare("UPDATE videos SET video_url = '/stic-animation.mp4?v=2', video_type = 'file' WHERE video_url LIKE '%dQw4w9WgXcQ%'").run();
+  } catch (e) {}
+
   if (isPg) {
     await resetPgSequences();
   }
@@ -1478,8 +1482,8 @@ async function seedInitialDemoData() {
     INSERT INTO videos (program_id, title, description, video_url, video_type, uploaded_by, is_demo)
     VALUES (?, ?, ?, ?, ?, 'admin', 1)
   `);
-  await insertVideo.run(prog1Id, 'STIC Sustainability Workshop Highlights 2026', 'Official video recap capturing student interactions, keynote speeches, and prototype displays.', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'link');
-  await insertVideo.run(prog2Id, 'GreenTech Hackathon 2026 Teaser & Rulebook Walkthrough', 'Teaser trailer inviting collegiate teams across the nation to pitch sustainable innovations.', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'link');
+  await insertVideo.run(prog1Id, 'STIC Sustainability Workshop Highlights 2026', 'Official video recap capturing student interactions, keynote speeches, and prototype displays.', '/stic-animation.mp4?v=2', 'file');
+  await insertVideo.run(prog2Id, 'GreenTech Hackathon 2026 Teaser & Rulebook Walkthrough', 'Teaser trailer inviting collegiate teams across the nation to pitch sustainable innovations.', '/stic-animation.mp4?v=2', 'file');
 
   const insertDoc = db.prepare(`
     INSERT INTO documents (program_id, title, description, file_url, file_name, file_size, file_type, category, uploaded_by, is_demo)

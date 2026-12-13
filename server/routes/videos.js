@@ -32,14 +32,11 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/videos (create video via URL or file upload)
+// POST /api/videos (create video via URL or file upload; title may be skipped)
 router.post('/', requireAuth, upload.single('video'), async (req, res) => {
   try {
     const { title, description, video_url, program_id } = req.body;
-
-    if (!title) {
-      return res.status(400).json({ success: false, message: 'Video title is required.' });
-    }
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
 
     let finalUrl = '';
     let videoType = 'link';
@@ -49,9 +46,9 @@ router.post('/', requireAuth, upload.single('video'), async (req, res) => {
       videoType = 'file';
     } else if (video_url && video_url.trim()) {
       finalUrl = video_url.trim();
-      videoType = 'link';
+      videoType = /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(finalUrl) ? 'file' : 'link';
     } else {
-      return res.status(400).json({ success: false, message: 'Please provide either a video file or a video link (YouTube, Drive, etc.).' });
+      return res.status(400).json({ success: false, message: 'Please provide either an MP4/video file or a video link.' });
     }
 
     const progId = program_id ? Number(program_id) : null;
@@ -61,7 +58,7 @@ router.post('/', requireAuth, upload.single('video'), async (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, 0)
     `).run(
       progId,
-      title.trim(),
+      cleanTitle,
       description ? description.trim() : null,
       finalUrl,
       videoType,
@@ -69,14 +66,19 @@ router.post('/', requireAuth, upload.single('video'), async (req, res) => {
     );
 
     const videoId = result.lastInsertRowid;
-    const created = await db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId);
+    const created = await db.prepare(`
+      SELECT v.*, p.name as program_name, p.program_code
+      FROM videos v
+      LEFT JOIN programs p ON v.program_id = p.id
+      WHERE v.id = ?
+    `).get(videoId);
 
     logActivity(req, {
       department: 'Videos Archive',
       action: 'Created',
-      change: `Added video "${title}" (${videoType})`,
+      change: `Added video "${cleanTitle || 'Untitled Video'}" (${videoType})`,
       new_value: {
-        title,
+        title: cleanTitle,
         video_type: videoType,
         video_url: finalUrl,
         program_id: progId,

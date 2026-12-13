@@ -1328,19 +1328,21 @@ async function request(endpoint, options = {}) {
     }
 
     if (!res.ok || data.success === false) {
-      throw new Error(data.message || `Request failed (${res.status}). Please check backend server.`);
+      const serverErr = new Error(data.message || `Request failed (${res.status}). Please check backend server.`);
+      serverErr.isServerResponse = true;
+      throw serverErr;
     }
     return data;
   } catch (err) {
-    // If backend failed and it's not a 401 auth error, use Supabase or static demo fallback
-    if (!err.message?.includes('Invalid username')) {
-      if (isSupabaseConfigured()) {
-        const sbData = await handleSupabaseRequest(endpoint, options);
-        if (sbData) return sbData;
-      }
-      return getStaticMockData(endpoint, options);
+    // Do NOT mask real server errors or FormData file uploads with static mock data
+    if (err?.isServerResponse || options.body instanceof FormData || err.message?.includes('Invalid username')) {
+      throw err;
     }
-    throw err;
+    if (isSupabaseConfigured()) {
+      const sbData = await handleSupabaseRequest(endpoint, options);
+      if (sbData) return sbData;
+    }
+    return getStaticMockData(endpoint, options);
   }
 }
 
@@ -1631,27 +1633,26 @@ function getStaticMockData(endpoint, options = {}) {
     const stored = JSON.parse(localStorage.getItem('stic_custom_videos') || '[]');
 
     const defaultVideos = [
-      { id: 201, title: 'Annual Sustainable Tech Hackathon 2026 Highlights & Grand Finale', video_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', video_type: 'link', description: 'Complete official recap video covering 36-hour hackathon, student project presentations, and awards ceremony.', program_name: 'Annual Sustainable Tech Hackathon 2026', program_id: 1, created_at: '2026-10-02' },
-      { id: 202, title: 'AI & Green Computing Workshop - Hands-on Demo & Keynote', video_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', video_type: 'link', description: 'Keynote lecture on edge AI inference optimization on low-power devices and solar sensor telemetry.', program_name: 'AI & Green Computing Hands-on Workshop', program_id: 2, created_at: '2026-09-29' }
+      { id: 201, title: 'STIC Official Club Showcase 2026', video_url: '/stic-animation.mp4?v=2', video_type: 'file', description: 'Official STIC motion presentation.', program_name: 'Annual Sustainable Tech Hackathon 2026', program_id: 1, created_at: '2026-10-02' }
     ];
 
     if (method === 'POST') {
-      let title = 'Club Video Archive';
+      let title = '';
       let description = '';
       let videoUrl = '';
       let videoType = 'link';
       let programId = null;
 
       if (options.body instanceof FormData) {
-        title = options.body.get('title') || title;
+        title = options.body.get('title') || '';
         description = options.body.get('description') || '';
         videoUrl = options.body.get('video_url') || '';
-        videoType = options.body.get('video_type') || (videoUrl?.startsWith('blob:') ? 'file' : 'link');
+        videoType = options.body.get('video_type') || 'file';
         programId = options.body.get('program_id');
       } else if (options.body) {
         try {
           const b = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
-          title = b.title || title;
+          title = b.title || '';
           description = b.description || '';
           videoUrl = b.video_url || '';
           videoType = b.video_type || (videoUrl?.includes('youtube') || videoUrl?.includes('youtu.be') ? 'link' : 'file');
@@ -1661,9 +1662,9 @@ function getStaticMockData(endpoint, options = {}) {
 
       const newVideo = {
         id: Date.now(),
-        title: title.trim(),
-        description: description.trim(),
-        video_url: videoUrl || 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        title: (title || '').trim(),
+        description: (description || '').trim(),
+        video_url: videoUrl,
         video_type: videoType,
         program_id: programId ? Number(programId) : null,
         created_at: new Date().toISOString().split('T')[0]
@@ -2037,16 +2038,6 @@ export const api = {
   },
   createVideo: (formDataOrJson) => {
     const isFormData = formDataOrJson instanceof FormData;
-    if (isFormData && typeof window !== 'undefined') {
-      const vFile = formDataOrJson.get('video');
-      if (vFile && typeof vFile === 'object' && vFile.size > 0 && !formDataOrJson.get('video_url')) {
-        try {
-          const blobUrl = URL.createObjectURL(vFile);
-          formDataOrJson.set('video_url', blobUrl);
-          formDataOrJson.set('video_type', 'file');
-        } catch (e) {}
-      }
-    }
     return request('/videos', {
       method: 'POST',
       body: isFormData ? formDataOrJson : JSON.stringify(formDataOrJson)

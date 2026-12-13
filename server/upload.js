@@ -52,11 +52,11 @@ function fileFilter(req, file, cb) {
   cb(null, true);
 }
 
-// 50MB file size limit for uploads
+// 100MB file size limit for uploads (matches Cloudinary free-tier video limit)
 const upload = multer({
   storage: storage,
   fileFilter: fileFilter,
-  limits: { fileSize: 50 * 1024 * 1024 }
+  limits: { fileSize: 100 * 1024 * 1024 }
 });
 
 // Cloudinary configuration (used automatically when env vars are present)
@@ -121,12 +121,25 @@ async function saveUploadedFile(file, folderOverride = null, options = {}) {
   }
 
   const resourceType = detectResourceType(file);
-  const result = await cloudinary.uploader.upload(file.path, {
+  const uploadOptions = {
     folder: `stic/${detectedFolder}`,
     resource_type: resourceType,
     use_filename: true,
-    unique_filename: true
-  });
+    unique_filename: true,
+    ...(resourceType === 'video' ? { format: 'mp4', chunk_size: 6000000 } : {})
+  };
+
+  let result;
+  if (resourceType === 'video' && file.size > 15 * 1024 * 1024) {
+    result = await new Promise((resolve, reject) => {
+      cloudinary.uploader.upload_large(file.path, uploadOptions, (err, res) => {
+        if (err) return reject(err);
+        resolve(res);
+      });
+    });
+  } else {
+    result = await cloudinary.uploader.upload(file.path, uploadOptions);
+  }
 
   if (!options.keepLocal && file.path && fs.existsSync(file.path)) {
     try {

@@ -45,6 +45,8 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
   const [videoTitle, setVideoTitle] = useState('');
   const [videoDesc, setVideoDesc] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [videoFile, setVideoFile] = useState(null);
+  const [mediaSubmitting, setMediaSubmitting] = useState(false);
 
   const [docTitle, setDocTitle] = useState('');
   const [docCategory, setDocCategory] = useState('Report');
@@ -87,15 +89,20 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
 
   const formatINR = (val) => '₹' + Number(val || 0).toLocaleString('en-IN');
 
-  // Upload Photos
-  const handleUploadPhotos = async (e) => {
-    e.preventDefault();
+  // Upload Photos (title optional / skippable)
+  const submitProgramPhotos = async ({ skipTitle = false } = {}) => {
+    if (mediaSubmitting) return;
+    if (!photoUrl.trim() && (!photoFiles || photoFiles.length === 0)) {
+      showToast('error', 'Photo Required', 'Please select at least one photo file or enter a photo URL.');
+      return;
+    }
     try {
+      setMediaSubmitting(true);
       const data = new FormData();
       data.append('program_id', programId);
       if (program?.program_code) data.append('program_code', program.program_code);
-      if (photoCaption) data.append('caption', photoCaption);
-      if (photoUrl) data.append('photo_url', photoUrl);
+      data.append('caption', skipTitle ? '' : photoCaption.trim());
+      if (photoUrl.trim()) data.append('photo_url', photoUrl.trim());
       if (photoFiles && photoFiles.length > 0) {
         for (let i = 0; i < photoFiles.length; i++) {
           data.append('photo', photoFiles[i]);
@@ -111,7 +118,14 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
       loadProgram();
     } catch (err) {
       showToast('error', 'Photo Upload Failed', err.message);
+    } finally {
+      setMediaSubmitting(false);
     }
+  };
+
+  const handleUploadPhotos = (e) => {
+    e.preventDefault();
+    submitProgramPhotos({ skipTitle: false });
   };
 
   // Delete Photo
@@ -126,29 +140,48 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
     }
   };
 
-  // Add Video
-  const handleAddVideo = async (e) => {
-    e.preventDefault();
-    if (!videoTitle || !videoUrl) {
-      showToast('error', 'Validation Error', 'Title and Video URL are required.');
+  // Add Video (MP4 file or URL; title optional / skippable)
+  const submitProgramVideo = async ({ skipTitle = false } = {}) => {
+    if (mediaSubmitting) return;
+    if (!videoFile && !videoUrl.trim()) {
+      showToast('error', 'Video Required', 'Please choose an MP4 video file or enter a video URL.');
       return;
     }
+    const cleanTitle = skipTitle ? '' : videoTitle.trim();
     try {
-      await api.createVideo({
-        program_id: programId,
-        title: videoTitle,
-        description: videoDesc,
-        video_url: videoUrl
-      });
+      setMediaSubmitting(true);
+      if (videoFile) {
+        const data = new FormData();
+        data.append('program_id', programId);
+        data.append('title', cleanTitle);
+        if (videoDesc.trim()) data.append('description', videoDesc.trim());
+        data.append('video', videoFile);
+        await api.createVideo(data);
+      } else {
+        await api.createVideo({
+          program_id: programId,
+          title: cleanTitle,
+          description: videoDesc.trim(),
+          video_url: videoUrl.trim()
+        });
+      }
       showToast('success', 'Video Added', 'Video linked to program.');
       setIsAddVideoOpen(false);
       setVideoTitle('');
       setVideoDesc('');
       setVideoUrl('');
+      setVideoFile(null);
       loadProgram();
     } catch (err) {
       showToast('error', 'Failed to add video', err.message);
+    } finally {
+      setMediaSubmitting(false);
     }
+  };
+
+  const handleAddVideo = (e) => {
+    e.preventDefault();
+    submitProgramVideo({ skipTitle: false });
   };
 
   // Delete Video
@@ -504,35 +537,53 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
 
           {program.videos && program.videos.length > 0 ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '18px' }}>
-              {program.videos.map((vid) => (
-                <div key={vid.id} className="stic-card" style={{ marginBottom: 0 }}>
-                  <div className="card-body">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-                      <Video size={20} color="var(--primary-light)" />
-                      <h4 style={{ fontSize: '1rem', color: 'var(--text-main)' }}>{vid.title}</h4>
-                    </div>
-                    {vid.description && (
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
-                        {vid.description}
-                      </p>
+              {program.videos.map((vid) => {
+                const rawUrl = vid.video_url || '';
+                const isDirectMp4 = vid.video_type === 'file' || rawUrl.startsWith('/uploads/') || rawUrl.includes('res.cloudinary.com/') || /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(rawUrl);
+                const mp4Url = (rawUrl.includes('res.cloudinary.com') && rawUrl.includes('/video/upload/') && !rawUrl.includes('/f_mp4'))
+                  ? rawUrl.replace('/video/upload/', '/video/upload/f_mp4,vc_auto/').replace(/\.(mov|mkv|avi|webm|3gp)(\?.*)?$/i, '.mp4$2')
+                  : rawUrl;
+                return (
+                  <div key={vid.id} className="stic-card" style={{ marginBottom: 0, overflow: 'hidden' }}>
+                    {isDirectMp4 && mp4Url && (
+                      <video
+                        controls
+                        preload="metadata"
+                        playsInline
+                        src={mp4Url}
+                        style={{ width: '100%', maxHeight: '200px', display: 'block', background: '#000' }}
+                      />
                     )}
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <a
-                        href={vid.video_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-outline btn-sm"
-                        style={{ flex: 1 }}
-                      >
-                        <Play size={13} /> Play / Open Video <ExternalLink size={12} />
-                      </a>
-                      <button className="btn btn-danger btn-sm" onClick={() => handleDeleteVideo(vid.id)}>
-                        <Trash2 size={13} />
-                      </button>
+                    <div className="card-body">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+                        <Video size={20} color="var(--primary-light)" />
+                        <h4 style={{ fontSize: '1rem', color: 'var(--text-main)' }}>
+                          {(vid.title || '').trim() || 'Program Video Recording'}
+                        </h4>
+                      </div>
+                      {vid.description && (
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+                          {vid.description}
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <a
+                          href={mp4Url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-outline btn-sm"
+                          style={{ flex: 1 }}
+                        >
+                          <Play size={13} /> {isDirectMp4 ? 'Open MP4' : 'Play / Open Video'} <ExternalLink size={12} />
+                        </a>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteVideo(vid.id)}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="stic-card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-subtle)' }}>
@@ -878,19 +929,25 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Caption / Description</label>
+                  <label className="form-label">Photo Title (Optional — you can skip)</label>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="e.g. Keynote address and student prototype display"
+                    placeholder="Enter photo title or leave blank to skip..."
                     value={photoCaption}
+                    disabled={mediaSubmitting}
                     onChange={(e) => setPhotoCaption(e.target.value)}
                   />
                 </div>
               </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsAddPhotoOpen(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Upload Photos</button>
+              <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                <button type="button" className="btn btn-secondary" disabled={mediaSubmitting} onClick={() => setIsAddPhotoOpen(false)}>Cancel</button>
+                <button type="button" className="btn btn-outline" disabled={mediaSubmitting} onClick={() => submitProgramPhotos({ skipTitle: true })}>
+                  {mediaSubmitting ? 'Uploading...' : 'Skip Title & Upload'}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={mediaSubmitting}>
+                  {mediaSubmitting ? 'Uploading...' : 'Upload Photos'}
+                </button>
               </div>
             </form>
           </div>
@@ -902,46 +959,62 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
         <div className="modal-overlay">
           <div className="modal-card">
             <div className="modal-header">
-              <h3>Add Video Recording</h3>
-              <button className="btn-icon" onClick={() => setIsAddVideoOpen(false)}><X size={16} /></button>
+              <h3>Upload MP4 / Add Video Recording</h3>
+              <button className="btn-icon" disabled={mediaSubmitting} onClick={() => setIsAddVideoOpen(false)}><X size={16} /></button>
             </div>
             <form onSubmit={handleAddVideo}>
               <div className="modal-body">
                 <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label className="form-label">Video Title *</label>
+                  <label className="form-label">Choose MP4 Video File</label>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/*"
+                    className="form-input"
+                    disabled={mediaSubmitting}
+                    onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: '14px' }}>
+                  <label className="form-label">Video Title (Optional — you can skip)</label>
                   <input
                     type="text"
                     className="form-input"
-                    required
-                    placeholder="e.g. STIC Workshop Recap & Keynote"
+                    placeholder="Enter video title or leave blank to skip..."
                     value={videoTitle}
+                    disabled={mediaSubmitting}
                     onChange={(e) => setVideoTitle(e.target.value)}
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label className="form-label">Video Link (YouTube, Google Drive, Vimeo, MP4 URL) *</label>
+                  <label className="form-label">Or Video Link (MP4 URL / YouTube / Google Drive)</label>
                   <input
                     type="text"
                     className="form-input"
-                    required
-                    placeholder="https://www.youtube.com/watch?v=..."
+                    placeholder="https://... (only if not choosing a file above)"
                     value={videoUrl}
+                    disabled={mediaSubmitting}
                     onChange={(e) => setVideoUrl(e.target.value)}
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Video Description</label>
+                  <label className="form-label">Video Description (Optional)</label>
                   <textarea
                     className="form-textarea"
                     placeholder="Overview of highlights, time codes, speakers..."
                     value={videoDesc}
+                    disabled={mediaSubmitting}
                     onChange={(e) => setVideoDesc(e.target.value)}
                   />
                 </div>
               </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsAddVideoOpen(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Save Video</button>
+              <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                <button type="button" className="btn btn-secondary" disabled={mediaSubmitting} onClick={() => setIsAddVideoOpen(false)}>Cancel</button>
+                <button type="button" className="btn btn-outline" disabled={mediaSubmitting} onClick={() => submitProgramVideo({ skipTitle: true })}>
+                  {mediaSubmitting ? 'Uploading...' : 'Skip Title & Upload'}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={mediaSubmitting}>
+                  {mediaSubmitting ? 'Uploading MP4...' : 'Save Video'}
+                </button>
               </div>
             </form>
           </div>

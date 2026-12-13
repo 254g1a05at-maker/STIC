@@ -4,23 +4,41 @@ import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
 const API_BASE = '/api';
 
+// Clear any legacy persistent auth keys left in localStorage so closing the tab always logs out cleanly
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem('stic_token');
+    window.localStorage.removeItem('stic_user');
+  }
+} catch {}
+
 export const authState = {
-  getToken: () => localStorage.getItem('stic_token'),
-  setToken: (token) => localStorage.setItem('stic_token', token),
-  removeToken: () => localStorage.removeItem('stic_token'),
+  getToken: () => sessionStorage.getItem('stic_token'),
+  setToken: (token) => sessionStorage.setItem('stic_token', token),
+  removeToken: () => {
+    sessionStorage.removeItem('stic_token');
+    try { localStorage.removeItem('stic_token'); } catch {}
+  },
   getUser: () => {
     try {
-      const u = localStorage.getItem('stic_user');
+      const u = sessionStorage.getItem('stic_user');
       return u ? JSON.parse(u) : null;
     } catch (e) {
       return null;
     }
   },
-  setUser: (user) => localStorage.setItem('stic_user', JSON.stringify(user)),
-  removeUser: () => localStorage.removeItem('stic_user'),
+  setUser: (user) => sessionStorage.setItem('stic_user', JSON.stringify(user)),
+  removeUser: () => {
+    sessionStorage.removeItem('stic_user');
+    try { localStorage.removeItem('stic_user'); } catch {}
+  },
   clear: () => {
-    localStorage.removeItem('stic_token');
-    localStorage.removeItem('stic_user');
+    sessionStorage.removeItem('stic_token');
+    sessionStorage.removeItem('stic_user');
+    try {
+      localStorage.removeItem('stic_token');
+      localStorage.removeItem('stic_user');
+    } catch {}
   },
   logout: () => {
     authState.removeToken();

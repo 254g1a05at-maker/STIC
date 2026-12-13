@@ -28,7 +28,11 @@ import {
   Compass,
   Lightbulb,
   RotateCcw,
-  FileText
+  FileText,
+  Bot,
+  Copy,
+  Check,
+  KeyRound
 } from 'lucide-react';
 import {
   Chart as ChartJS,
@@ -56,255 +60,6 @@ ChartJS.register(
   LineElement
 );
 
-function evaluateEventSummaryAlignment(rawSummary) {
-  const text = (rawSummary || '').toLowerCase().trim();
-  const words = text.split(/\s+/).filter(Boolean);
-  const wordCount = words.length;
-
-  const countMatches = (keywords) => {
-    let matched = [];
-    let score = 0;
-    keywords.forEach(({ term, weight }) => {
-      if (text.includes(term)) {
-        matched.push(term);
-        score += weight;
-      }
-    });
-    return { score, matched };
-  };
-
-  // Pillar 1: Club Vision (CS students, technology-driven solutions, real-world problems, UN SDGs)
-  const visionKeywords = [
-    { term: 'computer science', weight: 16 },
-    { term: 'cse', weight: 14 },
-    { term: 'student', weight: 14 },
-    { term: 'empower', weight: 12 },
-    { term: 'technology-driven', weight: 18 },
-    { term: 'technology', weight: 14 },
-    { term: 'tech', weight: 10 },
-    { term: 'solution', weight: 15 },
-    { term: 'design', weight: 10 },
-    { term: 'real-world', weight: 18 },
-    { term: 'real world', weight: 18 },
-    { term: 'problem', weight: 14 },
-    { term: 'united nations', weight: 18 },
-    { term: 'sdg', weight: 22 },
-    { term: 'sustainable development', weight: 20 },
-    { term: 'impact', weight: 10 }
-  ];
-
-  // Pillar 2: Objective 1 - Promote socially responsible computing
-  const obj1Keywords = [
-    { term: 'socially responsible', weight: 26 },
-    { term: 'social', weight: 15 },
-    { term: 'responsible', weight: 16 },
-    { term: 'computing', weight: 16 },
-    { term: 'ethical', weight: 16 },
-    { term: 'ethics', weight: 14 },
-    { term: 'community', weight: 16 },
-    { term: 'society', weight: 15 },
-    { term: 'societal', weight: 15 },
-    { term: 'accessibility', weight: 15 },
-    { term: 'inclusive', weight: 14 },
-    { term: 'public', weight: 12 },
-    { term: 'rural', weight: 14 },
-    { term: 'healthcare', weight: 14 },
-    { term: 'education', weight: 12 },
-    { term: 'safety', weight: 12 },
-    { term: 'privacy', weight: 12 },
-    { term: 'awareness', weight: 12 }
-  ];
-
-  // Pillar 3: Objective 2 - Encourage innovation, research, and entrepreneurship
-  const obj2Keywords = [
-    { term: 'innovation', weight: 22 },
-    { term: 'innovative', weight: 16 },
-    { term: 'innovate', weight: 16 },
-    { term: 'research', weight: 22 },
-    { term: 'entrepreneurship', weight: 22 },
-    { term: 'entrepreneur', weight: 18 },
-    { term: 'startup', weight: 18 },
-    { term: 'incubation', weight: 16 },
-    { term: 'paper', weight: 14 },
-    { term: 'patent', weight: 16 },
-    { term: 'prototype', weight: 16 },
-    { term: 'hackathon', weight: 16 },
-    { term: 'ideation', weight: 15 },
-    { term: 'pitch', weight: 14 },
-    { term: 'mvp', weight: 14 },
-    { term: 'product', weight: 12 }
-  ];
-
-  // Pillar 4: Objective 3 - Apply AI, Data Analytics, IoT, and Software Engineering to societal challenges
-  const obj3Keywords = [
-    { term: 'ai', weight: 20 },
-    { term: 'artificial intelligence', weight: 22 },
-    { term: 'machine learning', weight: 18 },
-    { term: 'deep learning', weight: 16 },
-    { term: 'data analytics', weight: 22 },
-    { term: 'data science', weight: 18 },
-    { term: 'analytics', weight: 15 },
-    { term: 'data', weight: 12 },
-    { term: 'iot', weight: 22 },
-    { term: 'internet of things', weight: 22 },
-    { term: 'sensor', weight: 14 },
-    { term: 'embedded', weight: 14 },
-    { term: 'software engineering', weight: 22 },
-    { term: 'software', weight: 15 },
-    { term: 'application', weight: 12 },
-    { term: 'cloud', weight: 12 },
-    { term: 'algorithm', weight: 12 },
-    { term: 'automation', weight: 14 },
-    { term: 'challenge', weight: 12 }
-  ];
-
-  // Pillar 5: Objective 4 - Align student projects with global sustainability goals
-  const obj4Keywords = [
-    { term: 'global sustainability', weight: 24 },
-    { term: 'sustainability', weight: 22 },
-    { term: 'sustainable', weight: 20 },
-    { term: 'student project', weight: 20 },
-    { term: 'project', weight: 15 },
-    { term: 'global', weight: 14 },
-    { term: 'goal', weight: 14 },
-    { term: 'green', weight: 16 },
-    { term: 'environment', weight: 16 },
-    { term: 'climate', weight: 16 },
-    { term: 'renewable', weight: 16 },
-    { term: 'energy', weight: 14 },
-    { term: 'solar', weight: 14 },
-    { term: 'waste', weight: 14 },
-    { term: 'water', weight: 14 },
-    { term: 'carbon', weight: 16 },
-    { term: 'smart city', weight: 16 },
-    { term: 'agriculture', weight: 15 },
-    { term: 'eco', weight: 14 }
-  ];
-
-  const vRes = countMatches(visionKeywords);
-  const o1Res = countMatches(obj1Keywords);
-  const o2Res = countMatches(obj2Keywords);
-  const o3Res = countMatches(obj3Keywords);
-  const o4Res = countMatches(obj4Keywords);
-
-  // Depth bonus based on how detailed the event summary is
-  const depthBonus = Math.min(18, Math.round(wordCount * 0.45));
-
-  const calcPillarPct = (rawScore) => {
-    if (wordCount === 0) return 0;
-    const base = Math.min(100, Math.round(14 + rawScore * 1.15 + depthBonus * 0.6));
-    return Math.max(12, Math.min(98, base));
-  };
-
-  const visionPct = calcPillarPct(vRes.score);
-  const obj1Pct = calcPillarPct(o1Res.score);
-  const obj2Pct = calcPillarPct(o2Res.score);
-  const obj3Pct = calcPillarPct(o3Res.score);
-  const obj4Pct = calcPillarPct(o4Res.score);
-
-  const overallMatchPct = Math.round(
-    visionPct * 0.28 +
-    obj1Pct * 0.18 +
-    obj2Pct * 0.18 +
-    obj3Pct * 0.18 +
-    obj4Pct * 0.18
-  );
-
-  const gapPct = Math.max(0, 100 - overallMatchPct);
-
-  // Generate 8 comprehensive work improvement points tailored to the event summary
-  const improvementPoints = [
-    {
-      number: '01',
-      title: 'UN SDG Target Mapping & Vision Alignment Work',
-      category: 'Vision & SDG Alignment',
-      status: visionPct >= 75 ? 'Strong Foundation · Expand Metrics' : 'High-Priority Improvement (+12% Match)',
-      description:
-        visionPct >= 75
-          ? 'Your summary connects well with real-world problem solving. Next, explicitly assign 1–3 specific UN SDG numbers (e.g., SDG 7 Clean Energy, SDG 9 Industry & Innovation, SDG 13 Climate Action) to every event track and measure quantifiable SDG impact.'
-          : 'Explicitly map the event workflow to United Nations Sustainable Development Goals (SDGs). Define concrete real-world problem statements before the event so Computer Science students design targeted, technology-driven solutions rather than generic exercises.'
-    },
-    {
-      number: '02',
-      title: 'Technical Depth in AI, Data Analytics, IoT & Software Engineering',
-      category: 'Core Tech Stack Execution',
-      status: obj3Pct >= 75 ? 'Tech Stack Present · Deepen Prototypes' : 'High-Priority Improvement (+14% Match)',
-      description:
-        obj3Pct >= 75
-          ? 'Core technical domains are reflected in the event. Improve technical work by requiring live architectural diagrams, open datasets, IoT sensor telemetry, and production-grade software engineering code reviews during evaluation.'
-          : 'Integrate hands-on technical labs and project milestones combining AI/ML models, Data Analytics dashboards, IoT hardware kits, and modular Software Engineering practices directly addressing societal challenges.'
-    },
-    {
-      number: '03',
-      title: 'Socially Responsible Computing & Ethical Impact Audit',
-      category: 'Socially Responsible Computing',
-      status: obj1Pct >= 75 ? 'Community Focus Active · Add Ethics Rubric' : 'Action Needed (+10% Match)',
-      description:
-        obj1Pct >= 75
-          ? 'Social benefit is highlighted. Strengthen event work by adding a mandatory "Responsible Computing Checklist" covering data privacy, low-bandwidth rural accessibility, inclusive UI/UX, and energy-efficient green coding.'
-          : 'Embed socially responsible computing into the event work by focusing on underserved communities, healthcare, education, accessibility, ethical AI bias mitigation, and citizen welfare outcomes.'
-    },
-    {
-      number: '04',
-      title: 'Innovation, Research Paper & Entrepreneurship Pipeline',
-      category: 'Research & Startup Incubation',
-      status: obj2Pct >= 75 ? 'Innovation Active · Convert to Patents/Startups' : 'Action Needed (+11% Match)',
-      description:
-        obj2Pct >= 75
-          ? 'Innovation elements are evident. Elevate the event output by pairing winning student teams with faculty mentors to convert their event prototypes into IEEE/Scopus research papers, patent filings, or campus startup incubation pitches.'
-          : 'Restructure the event workflow to move beyond theory into innovation, research, and entrepreneurship—introduce ideation sprints, MVP prototype building, business model canvases, and research abstract submissions.'
-    },
-    {
-      number: '05',
-      title: 'Global Sustainability Project Deliverables & Carbon-Conscious Operations',
-      category: 'Global Sustainability Goals',
-      status: obj4Pct >= 75 ? 'Sustainability Aligned · Track Long-Term KPIs' : 'High-Priority Improvement (+12% Match)',
-      description:
-        obj4Pct >= 75
-          ? 'Sustainability themes are well represented. Improve event execution by enforcing zero-waste paperless event logistics (digital certificates, QR check-ins) and tracking environmental KPIs of student projects over 6 months.'
-          : 'Align student projects directly with global sustainability goals (renewable energy, smart agriculture, water conservation, waste reduction, carbon footprint tracking) and run paperless, eco-friendly event operations.'
-    },
-    {
-      number: '06',
-      title: 'Pre-Event Groundwork, Curriculum Readiness & Lab Preparation',
-      category: 'Pre-Event Work Improvement',
-      status: wordCount >= 45 ? 'Structured Summary · Standardize SOPs' : 'Operational Improvement (+8% Match)',
-      description:
-        'Strengthen pre-event preparation by circulating starter repositories, pre-configured datasets, hardware inventory checklists, and transparent evaluation rubrics 7 days prior so participants spend 100% of event time building high-impact solutions.'
-    },
-    {
-      number: '07',
-      title: 'Cross-Wing Coordination, Industry Mentorship & Field Validation',
-      category: 'On-Ground Event Execution',
-      status: 'Wing Synergy & Stakeholder Work (+9% Match)',
-      description:
-        'Synchronize all 5 CSE–STIC functional wings (Technical, Operations, Finance, Media, Outreach) with clear time-boxed run-of-show schedules, and invite industry experts, NGOs, or civic stakeholders to validate whether student solutions solve authentic real-world problems.'
-    },
-    {
-      number: '08',
-      title: 'Post-Event Documentation, GitHub Archiving & Deployment Follow-Up',
-      category: 'Post-Event Work & Continuity',
-      status: 'Continuity & Impact Audit (+8% Match)',
-      description:
-        'Complete the event lifecycle by archiving all student project source code, datasets, financial receipts, participant feedback analytics, and an official SDG Alignment Report in the STIC portal, while selecting top projects for real campus/community deployment.'
-    }
-  ];
-
-  return {
-    overallMatchPct,
-    gapPct,
-    wordCount,
-    pillars: [
-      { label: 'Club Vision (Tech Solutions, Real-World Problems & UN SDGs)', pct: visionPct, color: '#14b8a6' },
-      { label: 'Objective 1: Promote Socially Responsible Computing', pct: obj1Pct, color: '#38bdf8' },
-      { label: 'Objective 2: Encourage Innovation, Research & Entrepreneurship', pct: obj2Pct, color: '#a855f7' },
-      { label: 'Objective 3: Apply AI, Data Analytics, IoT & Software Eng.', pct: obj3Pct, color: '#f59e0b' },
-      { label: 'Objective 4: Align Projects with Global Sustainability Goals', pct: obj4Pct, color: '#10b981' }
-    ],
-    improvementPoints
-  };
-}
-
 export default function DashboardView({
   stats,
   loading,
@@ -317,7 +72,57 @@ export default function DashboardView({
   const [eventSummaryInput, setEventSummaryInput] = useState('');
   const [evaluationResult, setEvaluationResult] = useState(null);
   const [evalError, setEvalError] = useState('');
+  const [evalLoading, setEvalLoading] = useState(false);
+  const [copiedAiSummary, setCopiedAiSummary] = useState(false);
+  const [showKeySetup, setShowKeySetup] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [savingKey, setSavingKey] = useState(false);
   const [liveFinance, setLiveFinance] = useState(null);
+
+  const handleEvaluateWithSticAi = async () => {
+    if (!eventSummaryInput.trim() || eventSummaryInput.trim().length < 10) {
+      setEvalError('Please enter a brief event summary before asking Stic AI to evaluate.');
+      return;
+    }
+    try {
+      setEvalError('');
+      setEvalLoading(true);
+      const res = await api.evaluateEventWithSticAi({
+        eventTitle: eventTitleInput.trim(),
+        eventSummary: eventSummaryInput.trim()
+      });
+      setEvaluationResult(res.data);
+    } catch (err) {
+      setEvalError(err.message || 'Stic AI could not evaluate this summary.');
+      if (err.message && err.message.toLowerCase().includes('key')) {
+        setShowKeySetup(true);
+      }
+    } finally {
+      setEvalLoading(false);
+    }
+  };
+
+  const handleSaveAiKey = async (e) => {
+    e.preventDefault();
+    if (!apiKeyDraft.trim().startsWith('sk-')) {
+      setEvalError('API key must start with sk-...');
+      return;
+    }
+    try {
+      setSavingKey(true);
+      await api.configureAiKey(apiKeyDraft.trim());
+      setApiKeyDraft('');
+      setShowKeySetup(false);
+      setEvalError('');
+      if (eventSummaryInput.trim().length >= 10) {
+        await handleEvaluateWithSticAi();
+      }
+    } catch (err) {
+      setEvalError(err.message);
+    } finally {
+      setSavingKey(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -1410,45 +1215,111 @@ export default function DashboardView({
           </div>
         </div>
 
-        {/* EVENT SUMMARY EVALUATION BOX & RESULTS */}
+        {/* REDESIGNED STIC AI EVENT SUMMARY & WORK IMPROVEMENT STUDIO */}
         <div
           className="stic-card"
           style={{
             marginBottom: 0,
-            border: '1px solid var(--border-highlight)'
+            border: '2px solid #ea580c',
+            boxShadow: '0 10px 30px rgba(234, 88, 12, 0.1)'
           }}
         >
-          <div className="card-header-bar" style={{ padding: '22px 28px', flexWrap: 'wrap', gap: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div
+            className="card-header-bar"
+            style={{
+              padding: '22px 28px',
+              flexWrap: 'wrap',
+              gap: '14px',
+              borderBottom: '1.5px solid #ea580c',
+              background: 'linear-gradient(90deg, rgba(234, 88, 12, 0.08) 0%, rgba(251, 146, 60, 0.03) 100%)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
               <div
                 style={{
-                  width: '40px',
-                  height: '40px',
+                  width: '44px',
+                  height: '44px',
                   borderRadius: '12px',
-                  background: 'var(--primary-soft)',
-                  color: 'var(--primary)',
+                  background: 'linear-gradient(135deg, #c2410c 0%, #ea580c 60%, #fb923c 100%)',
+                  color: '#ffffff',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center'
+                  justifyContent: 'center',
+                  boxShadow: '0 4px 12px rgba(234, 88, 12, 0.35)',
+                  flexShrink: 0
                 }}
               >
-                <Target size={20} />
+                <Bot size={22} />
               </div>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-main)' }}>
-                  Event Summary Alignment &amp; Work Improvement Evaluator
-                </h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: 'var(--text-main)' }}>
+                    Stic AI · Event Summary &amp; Alignment Advisor
+                  </h3>
+                  <span
+                    className="badge"
+                    style={{
+                      background: 'rgba(234, 88, 12, 0.14)',
+                      color: '#ea580c',
+                      border: '1px solid #ea580c',
+                      fontSize: '0.7rem',
+                      fontWeight: 800,
+                      padding: '2px 9px'
+                    }}
+                  >
+                    ChatGPT Powered
+                  </span>
+                </div>
                 <p style={{ margin: '3px 0 0 0', fontSize: '0.8rem', color: 'var(--text-subtle)' }}>
-                  Enter your event summary below and click &ldquo;Evaluate Summary&rdquo; to check accurate matching percentage with Club Vision &amp; Objectives
+                  Evaluates your event against CSE–STIC Vision &amp; 4 Objectives, writes an upgraded AI summary, and provides tailored work improvements
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setShowKeySetup((p) => !p)}
+              style={{ borderColor: '#ea580c', color: '#ea580c' }}
+            >
+              <KeyRound size={14} />
+              <span>{showKeySetup ? 'Hide API Config' : 'Configure Stic AI'}</span>
+            </button>
           </div>
 
-          <div className="card-body" style={{ padding: '28px 32px' }}>
-            {/* Input Box (No Demo Summary) */}
-            <div style={{ marginBottom: '22px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '18px' }}>
+          <div className="card-body" style={{ padding: '26px 28px' }}>
+            {showKeySetup && (
+              <form
+                onSubmit={handleSaveAiKey}
+                style={{
+                  marginBottom: '20px',
+                  padding: '16px 18px',
+                  borderRadius: '12px',
+                  border: '1.5px solid #ea580c',
+                  background: 'rgba(234, 88, 12, 0.06)',
+                  display: 'flex',
+                  gap: '10px',
+                  alignItems: 'center',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <input
+                  type="password"
+                  className="form-input"
+                  placeholder="Paste OpenAI API Key (sk-proj-...)"
+                  value={apiKeyDraft}
+                  onChange={(e) => setApiKeyDraft(e.target.value)}
+                  style={{ flex: 1, minWidth: '240px', borderColor: '#ea580c' }}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={savingKey}>
+                  {savingKey ? 'Saving...' : 'Activate Stic AI Key'}
+                </button>
+              </form>
+            )}
+
+            {/* Redesigned Input Box */}
+            <div style={{ marginBottom: '20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px' }}>
                 <div>
                   <label
                     style={{
@@ -1456,7 +1327,7 @@ export default function DashboardView({
                       fontSize: '0.82rem',
                       fontWeight: 700,
                       color: 'var(--text-muted)',
-                      marginBottom: '8px'
+                      marginBottom: '7px'
                     }}
                   >
                     Event / Program Title (Optional)
@@ -1464,10 +1335,10 @@ export default function DashboardView({
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="Enter the event or program title..."
+                    placeholder="Enter your event or program name (e.g. Smart Campus IoT Hack)..."
                     value={eventTitleInput}
                     onChange={(e) => setEventTitleInput(e.target.value)}
-                    style={{ fontSize: '0.92rem', padding: '12px 16px' }}
+                    style={{ fontSize: '0.92rem', padding: '12px 16px', borderColor: '#ea580c' }}
                   />
                 </div>
 
@@ -1478,15 +1349,15 @@ export default function DashboardView({
                       fontSize: '0.84rem',
                       fontWeight: 800,
                       color: 'var(--text-main)',
-                      marginBottom: '8px'
+                      marginBottom: '7px'
                     }}
                   >
-                    Event Summary Box <span style={{ color: 'var(--primary)' }}>*</span>
+                    Event Summary / Concept <span style={{ color: '#ea580c' }}>*</span>
                   </label>
                   <textarea
                     rows={4}
                     className="form-textarea"
-                    placeholder="Enter the summary of the event here..."
+                    placeholder="Describe what your event does, technologies students use, real-world problem addressed, and expected outcomes..."
                     value={eventSummaryInput}
                     onChange={(e) => {
                       setEventSummaryInput(e.target.value);
@@ -1498,42 +1369,37 @@ export default function DashboardView({
                       lineHeight: 1.6,
                       padding: '14px 16px',
                       borderRadius: '12px',
+                      borderColor: '#ea580c',
                       resize: 'vertical'
                     }}
                   />
                   {evalError && (
-                    <div style={{ color: 'var(--accent-rose)', fontSize: '0.82rem', fontWeight: 600, marginTop: '8px' }}>
+                    <div style={{ color: '#e11d48', fontSize: '0.84rem', fontWeight: 700, marginTop: '8px' }}>
                       {evalError}
                     </div>
                   )}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginTop: '18px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '18px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => {
-                    if (!eventSummaryInput.trim()) {
-                      setEvalError('Please enter an event summary in the box above before clicking Evaluate Summary.');
-                      return;
-                    }
-                    setEvalError('');
-                    const res = evaluateEventSummaryAlignment(eventSummaryInput);
-                    setEvaluationResult(res);
-                  }}
+                  disabled={evalLoading}
+                  onClick={handleEvaluateWithSticAi}
                   style={{
-                    padding: '11px 24px',
+                    padding: '12px 24px',
                     fontSize: '0.92rem',
                     fontWeight: 800,
-                    background: 'linear-gradient(135deg, #0d9488 0%, #0284c7 100%)',
+                    background: 'linear-gradient(135deg, #c2410c 0%, #ea580c 65%, #f97316 100%)',
                     color: '#ffffff',
                     border: 'none',
-                    boxShadow: '0 4px 16px rgba(20, 184, 166, 0.35)'
+                    boxShadow: '0 4px 16px rgba(234, 88, 12, 0.35)',
+                    cursor: evalLoading ? 'wait' : 'pointer'
                   }}
                 >
                   <Sparkles size={16} />
-                  Evaluate Summary
+                  {evalLoading ? 'Stic AI is Analyzing...' : 'Analyze with Stic AI'}
                 </button>
 
                 {evaluationResult && (
@@ -1546,7 +1412,7 @@ export default function DashboardView({
                       setEvaluationResult(null);
                       setEvalError('');
                     }}
-                    style={{ padding: '11px 18px', fontSize: '0.86rem' }}
+                    style={{ padding: '11px 18px', fontSize: '0.86rem', borderColor: '#ea580c' }}
                   >
                     <RotateCcw size={15} />
                     Reset
@@ -1554,35 +1420,58 @@ export default function DashboardView({
                 )}
 
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-subtle)', marginLeft: 'auto', fontWeight: 600 }}>
-                  Evaluates how accurately the event summary matches the Club Vision and Club Objectives
+                  Stic AI audits strictly against CSE–STIC Vision &amp; 4 Core Objectives
                 </span>
               </div>
             </div>
 
-            {/* EVALUATION RESULTS: PIE CHART + PILLAR BREAKDOWN + 8 WORK IMPROVEMENT POINTS */}
+            {/* STIC AI RESULTS: PIE CHART + PILLAR BREAKDOWN + AI SUMMARY + TAILORED IMPROVEMENTS */}
             {evaluationResult && (
               <div
                 style={{
                   marginTop: '24px',
                   paddingTop: '24px',
-                  borderTop: '1px solid var(--border-subtle)',
+                  borderTop: '1.5px solid #ea580c',
                   animation: 'fadeIn 0.35s ease'
                 }}
               >
+                {/* Stic AI Executive Summary Banner */}
+                {evaluationResult.aiSummary && (
+                  <div
+                    style={{
+                      marginBottom: '22px',
+                      padding: '18px 22px',
+                      borderRadius: '14px',
+                      background: 'rgba(234, 88, 12, 0.07)',
+                      border: '1.5px solid #ea580c'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                      <Bot size={18} color="#ea580c" />
+                      <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 900, color: '#ea580c', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Stic AI Executive Summary &amp; Assessment
+                      </h4>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.92rem', lineHeight: 1.65, color: 'var(--text-main)', fontWeight: 500 }}>
+                      {evaluationResult.aiSummary}
+                    </p>
+                  </div>
+                )}
+
                 {/* Top Row: Pie Chart + Pillar Accuracy Breakdown */}
                 <div
                   style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
                     gap: '22px',
-                    marginBottom: '26px'
+                    marginBottom: '24px'
                   }}
                 >
                   {/* PIE CHART CARD */}
                   <div
                     style={{
                       background: 'var(--bg-surface-elevated)',
-                      border: '1px solid var(--border-subtle)',
+                      border: '1.5px solid #ea580c',
                       borderRadius: '14px',
                       padding: '22px',
                       display: 'flex',
@@ -1594,7 +1483,7 @@ export default function DashboardView({
                     <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                       <div>
                         <h4 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-main)' }}>
-                          Vision &amp; Objectives Accuracy Pie Chart
+                          Stic AI Vision &amp; Objectives Match
                         </h4>
                         <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-subtle)' }}>
                           {eventTitleInput ? `Event: ${eventTitleInput}` : 'Evaluated Event Summary Match'}
@@ -1608,36 +1497,29 @@ export default function DashboardView({
                           padding: '5px 12px',
                           background: evaluationResult.overallMatchPct >= 75
                             ? 'var(--primary-soft)'
-                            : evaluationResult.overallMatchPct >= 50
-                            ? 'var(--accent-cyan-soft)'
-                            : 'var(--accent-amber-soft)',
+                            : 'rgba(234, 88, 12, 0.14)',
                           color: evaluationResult.overallMatchPct >= 75
                             ? 'var(--primary)'
-                            : evaluationResult.overallMatchPct >= 50
-                            ? 'var(--accent-cyan)'
-                            : 'var(--accent-amber)',
-                          border: '1px solid currentColor'
+                            : '#ea580c',
+                          border: '1.5px solid currentColor'
                         }}
                       >
                         {evaluationResult.overallMatchPct}% Matched
                       </span>
                     </div>
 
-                    <div style={{ height: '240px', width: '100%', maxWidth: '320px', position: 'relative', margin: '8px auto' }}>
+                    <div style={{ height: '230px', width: '100%', maxWidth: '300px', position: 'relative', margin: '8px auto' }}>
                       <Pie
                         data={{
                           labels: [
                             `Club Vision & Objectives Matched (${evaluationResult.overallMatchPct}%)`,
-                            `Scope for Improvement (${evaluationResult.gapPct}%)`
+                            `Improvement Potential (${evaluationResult.gapPct}%)`
                           ],
                           datasets: [
                             {
                               data: [evaluationResult.overallMatchPct, evaluationResult.gapPct],
-                              backgroundColor: [
-                                'rgba(13, 148, 136, 0.9)',
-                                'rgba(244, 63, 94, 0.35)'
-                              ],
-                              borderColor: ['#0d9488', '#e11d48'],
+                              backgroundColor: ['#ea580c', 'rgba(148, 163, 184, 0.25)'],
+                              borderColor: ['#c2410c', '#94a3b8'],
                               borderWidth: 2,
                               hoverOffset: 6
                             }
@@ -1655,15 +1537,6 @@ export default function DashboardView({
                                 font: { size: 12, weight: '700' },
                                 usePointStyle: true
                               }
-                            },
-                            tooltip: {
-                              backgroundColor: '#0f172a',
-                              borderColor: 'rgba(45, 212, 191, 0.5)',
-                              borderWidth: 1,
-                              padding: 12,
-                              callbacks: {
-                                label: (ctx) => ` ${ctx.label}: ${ctx.raw}%`
-                              }
                             }
                           }
                         }}
@@ -1677,7 +1550,7 @@ export default function DashboardView({
                         padding: '10px 14px',
                         borderRadius: '10px',
                         background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
+                        border: '1px solid #ea580c',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -1685,20 +1558,16 @@ export default function DashboardView({
                         fontWeight: 800
                       }}
                     >
-                      <span style={{ color: 'var(--primary)' }}>
-                        • Accurate Alignment: {evaluationResult.overallMatchPct}%
-                      </span>
-                      <span style={{ color: 'var(--accent-rose)' }}>
-                        • Improvement Needed: {evaluationResult.gapPct}%
-                      </span>
+                      <span style={{ color: '#ea580c' }}>• Alignment: {evaluationResult.overallMatchPct}%</span>
+                      <span style={{ color: 'var(--text-muted)' }}>• Upgrade Gap: {evaluationResult.gapPct}%</span>
                     </div>
                   </div>
 
-                  {/* PILLAR-BY-PILLAR VISION & OBJECTIVES BREAKDOWN */}
+                  {/* PILLAR-BY-PILLAR BREAKDOWN */}
                   <div
                     style={{
                       background: 'var(--bg-surface-elevated)',
-                      border: '1px solid var(--border-subtle)',
+                      border: '1.5px solid #ea580c',
                       borderRadius: '14px',
                       padding: '22px',
                       display: 'flex',
@@ -1708,24 +1577,24 @@ export default function DashboardView({
                   >
                     <div>
                       <h4 style={{ margin: '0 0 4px 0', fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-main)' }}>
-                        Individual Vision &amp; Objectives Alignment Breakdown
+                        Pillar-by-Pillar AI Audit
                       </h4>
-                      <p style={{ margin: '0 0 18px 0', fontSize: '0.75rem', color: 'var(--text-subtle)' }}>
-                        How accurately your event summary matches each STIC core mandate
+                      <p style={{ margin: '0 0 16px 0', fontSize: '0.75rem', color: 'var(--text-subtle)' }}>
+                        Detailed score and reasoning from Stic AI for every STIC objective
                       </p>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                         {evaluationResult.pillars.map((pillar, idx) => (
                           <div key={idx}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', fontSize: '0.8rem', fontWeight: 700 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', fontSize: '0.8rem', fontWeight: 700 }}>
                               <span style={{ color: 'var(--text-main)' }}>• {pillar.label}</span>
-                              <span style={{ color: 'var(--text-main)', fontWeight: 800 }}>{pillar.pct}%</span>
+                              <span style={{ color: '#ea580c', fontWeight: 800 }}>{pillar.pct}%</span>
                             </div>
                             <div
                               style={{
                                 width: '100%',
                                 height: '8px',
-                                background: 'var(--border-subtle)',
+                                background: 'rgba(234, 88, 12, 0.16)',
                                 borderRadius: '999px',
                                 overflow: 'hidden'
                               }}
@@ -1740,32 +1609,66 @@ export default function DashboardView({
                                 }}
                               />
                             </div>
+                            {pillar.reason && (
+                              <div style={{ fontSize: '0.73rem', color: 'var(--text-subtle)', marginTop: '4px', lineHeight: 1.4 }}>
+                                {pillar.reason}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
                     </div>
-
-                    <div
-                      style={{
-                        marginTop: '18px',
-                        padding: '12px 14px',
-                        borderRadius: '10px',
-                        background: 'var(--primary-soft)',
-                        border: '1px solid var(--border-highlight)',
-                        fontSize: '0.78rem',
-                        color: 'var(--text-muted)',
-                        lineHeight: 1.5,
-                        fontWeight: 600
-                      }}
-                    >
-                      <strong style={{ color: 'var(--primary)', fontWeight: 800 }}>Evaluator Insight:</strong> Follow the{' '}
-                      <strong style={{ color: 'var(--text-main)', fontWeight: 800 }}>8 Event Work Improvement Points</strong> below to close the{' '}
-                      <strong style={{ color: 'var(--accent-rose)', fontWeight: 800 }}>{evaluationResult.gapPct}% gap</strong> and achieve near-100% alignment with CSE–STIC Vision &amp; Objectives.
-                    </div>
                   </div>
                 </div>
 
-                {/* 8 POINTS OF EVENT WORK IMPROVEMENTS */}
+                {/* STIC AI UPGRADED SUMMARY REWRITE */}
+                {evaluationResult.improvedSummary && (
+                  <div
+                    style={{
+                      marginBottom: '24px',
+                      padding: '18px 22px',
+                      borderRadius: '14px',
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1.5px solid #ea580c'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Sparkles size={18} color="#ea580c" />
+                        <h4 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                          Stic AI Recommended Event Summary (Upgraded Version)
+                        </h4>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(evaluationResult.improvedSummary);
+                            setCopiedAiSummary(true);
+                            setTimeout(() => setCopiedAiSummary(false), 2000);
+                          }}
+                          style={{ borderColor: '#ea580c' }}
+                        >
+                          {copiedAiSummary ? <Check size={14} /> : <Copy size={14} />}
+                          <span>{copiedAiSummary ? 'Copied' : 'Copy Summary'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setEventSummaryInput(evaluationResult.improvedSummary)}
+                        >
+                          Use This Summary
+                        </button>
+                      </div>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.65, color: 'var(--text-main)', fontStyle: 'italic' }}>
+                      &ldquo;{evaluationResult.improvedSummary}&rdquo;
+                    </p>
+                  </div>
+                )}
+
+                {/* TAILORED AI WORK IMPROVEMENTS */}
                 <div>
                   <div
                     style={{
@@ -1777,18 +1680,18 @@ export default function DashboardView({
                       marginBottom: '16px',
                       padding: '12px 18px',
                       borderRadius: '10px',
-                      background: 'var(--primary-soft)',
-                      border: '1px solid var(--border-highlight)'
+                      background: 'rgba(234, 88, 12, 0.08)',
+                      border: '1.5px solid #ea580c'
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <Lightbulb size={20} style={{ color: 'var(--accent-amber)' }} />
-                      <h4 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 900, color: 'var(--text-main)' }}>
-                        8 Actionable Work Improvement Points to Increase Match % &amp; Upgrade Event Execution
+                      <Lightbulb size={20} style={{ color: '#ea580c' }} />
+                      <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 900, color: 'var(--text-main)' }}>
+                        Stic AI Actionable Improvements to Upgrade Your Event
                       </h4>
                     </div>
-                    <span className="badge badge-info" style={{ fontSize: '0.74rem', fontWeight: 800, padding: '4px 10px' }}>
-                      8 Complete Event Work Improvements
+                    <span className="badge" style={{ background: 'rgba(234, 88, 12, 0.14)', color: '#ea580c', border: '1px solid #ea580c', fontSize: '0.72rem', fontWeight: 800, padding: '4px 10px' }}>
+                      {evaluationResult.improvementPoints.length} Tailored Recommendations
                     </span>
                   </div>
 
@@ -1804,14 +1707,12 @@ export default function DashboardView({
                         key={pt.number}
                         style={{
                           background: 'var(--bg-surface-elevated)',
-                          border: '1px solid var(--border-subtle)',
+                          border: '1.5px solid #ea580c',
                           borderRadius: '12px',
                           padding: '18px',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '10px',
-                          position: 'relative',
-                          overflow: 'hidden'
+                          gap: '10px'
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
@@ -1821,9 +1722,9 @@ export default function DashboardView({
                                 width: '32px',
                                 height: '32px',
                                 borderRadius: '8px',
-                                background: 'var(--primary-soft)',
-                                border: '1px solid var(--border-highlight)',
-                                color: 'var(--primary)',
+                                background: 'rgba(234, 88, 12, 0.14)',
+                                border: '1px solid #ea580c',
+                                color: '#ea580c',
                                 fontWeight: 900,
                                 fontSize: '0.86rem',
                                 display: 'flex',
@@ -1834,7 +1735,7 @@ export default function DashboardView({
                             >
                               {pt.number}
                             </span>
-                            <span style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--accent-cyan)' }}>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#ea580c' }}>
                               {pt.category}
                             </span>
                           </div>
@@ -1844,9 +1745,9 @@ export default function DashboardView({
                               fontWeight: 800,
                               padding: '2px 8px',
                               borderRadius: '999px',
-                              background: 'var(--accent-amber-soft)',
-                              color: 'var(--accent-amber)',
-                              border: '1px solid rgba(217, 119, 6, 0.35)'
+                              background: 'rgba(234, 88, 12, 0.1)',
+                              color: '#c2410c',
+                              border: '1px solid #ea580c'
                             }}
                           >
                             {pt.status}

@@ -9,7 +9,7 @@ const { upload, uploadsBase, saveUploadedFile, saveBufferFile, removeStoredFile 
 
 const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
-const { PDFDocument } = require('pdf-lib');
+const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 
 // Helper: Scan placeholders in DOCX / PPTX / PDF files
 function scanPlaceholdersFromFile(filePath, ext) {
@@ -760,6 +760,186 @@ router.put('/:id', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[DOCUMENT UPDATE ERROR]', err);
     return res.status(500).json({ success: false, message: 'Failed to update document.' });
+  }
+});
+
+// Helper: Resolve document buffer from disk, cloud URL, or seeded charter fallback
+async function resolveDocumentBuffer(doc) {
+  if (!doc || !doc.file_url) return null;
+
+  if (/^https?:\/\//i.test(doc.file_url)) {
+    try {
+      const res = await fetch(doc.file_url);
+      if (res.ok) return Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      console.error('[DOCUMENT CLOUD FETCH ERROR]', e.message);
+    }
+  } else if (doc.file_url.startsWith('/uploads/')) {
+    const rel = doc.file_url.replace('/uploads/', '');
+    const candidates = [
+      path.join(uploadsBase, rel),
+      path.join(uploadsBase, 'documents', path.basename(rel)),
+      path.join(uploadsBase, 'generated', path.basename(rel)),
+      path.join(uploadsBase, path.basename(rel))
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        return fs.readFileSync(candidate);
+      }
+    }
+  }
+
+  // Fallback for seeded demo STIC Charter when local disk is fresh
+  if (doc.file_name === 'STIC_Charter_2026.pdf' || (doc.title && doc.title.includes('STIC Club Official Charter'))) {
+    const pdfDoc = await PDFDocument.create();
+    const page = pdfDoc.addPage([595.28, 841.89]);
+    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+    page.drawText('CSE - STIC | SRIT (AUTONOMOUS)', { x: 52, y: 780, size: 12, font: fontBold, color: rgb(0.92, 0.35, 0.05) });
+    page.drawText('STIC Club Official Charter & Operational Guidelines 2026', { x: 52, y: 750, size: 18, font: fontBold, color: rgb(0.06, 0.09, 0.16) });
+    const lines = [
+      'Club Vision:',
+      'To empower Computer Science students to design technology-driven solutions that address',
+      'real-world problems aligned with the United Nations Sustainable Development Goals (SDGs).',
+      '',
+      'Core Objectives:',
+      '1. Promote socially responsible computing across campus and community projects.',
+      '2. Encourage innovation, research publications, and student entrepreneurship.',
+      '3. Apply AI, Data Analytics, IoT, and Software Engineering to societal challenges.',
+      '4. Align every club initiative and hackathon with global sustainability goals.',
+      '',
+      'Governance & Wings:',
+      'Technical Wing | Operations & Logistics | Finance & Accounts | Media & Design | Outreach'
+    ];
+    let y = 705;
+    for (const line of lines) {
+      page.drawText(line, { x: 52, y, size: 11, font: line.endsWith(':') ? fontBold : font, color: rgb(0.15, 0.2, 0.28) });
+      y -= 20;
+    }
+    return Buffer.from(await pdfDoc.save());
+  }
+
+  return null;
+}
+
+function getMimeType(extOrName) {
+  const ext = String(extOrName || '').split('.').pop().toLowerCase();
+  const map = {
+    pdf: 'application/pdf',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    svg: 'image/svg+xml',
+    html: 'text/html; charset=utf-8',
+    htm: 'text/html; charset=utf-8',
+    txt: 'text/plain; charset=utf-8',
+    md: 'text/plain; charset=utf-8',
+    csv: 'text/csv; charset=utf-8',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+// GET /api/documents/:id/open — serve file inline so clicking opens cleanly
+router.get('/:id/open', requireAuth, async (req, res) => {
+  try {
+    const docId = Number(req.params.id);
+    const doc = await db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: 'Document not found.' });
+    }
+
+    const buffer = await resolveDocumentBuffer(doc);
+    if (!buffer) {
+      return res.status(404).json({ success: false, message: 'Document file not found in storage.' });
+    }
+
+    const mimeType = getMimeType(doc.file_type || doc.file_name);
+    const safeName = (doc.file_name || 'document').replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    return res.send(buffer);
+  } catch (err) {
+    console.error('[DOCUMENT OPEN ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to open document.' });
+  }
+});
+
+// GET /api/documents/:id/preview — extract structured preview for docx/pptx/txt or signal inline preview for pdf/image
+router.get('/:id/preview', requireAuth, async (req, res) => {
+  try {
+    const docId = Number(req.params.id);
+    const doc = await db.prepare(`
+      SELECT d.*, p.name as program_name, p.program_code
+      FROM documents d
+      LEFT JOIN programs p ON d.program_id = p.id
+      WHERE d.id = ?
+    `).get(docId);
+
+    if (!doc) {
+      return res.status(404).json({ success: false, message: 'Document not found.' });
+    }
+
+    const ext = String(doc.file_type || path.extname(doc.file_name || '').replace('.', '')).toLowerCase();
+    const inlineTypes = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'html', 'htm'];
+
+    if (inlineTypes.includes(ext)) {
+      return res.json({
+        success: true,
+        data: {
+          previewType: ext === 'pdf' ? 'pdf' : ext === 'html' || ext === 'htm' ? 'html' : 'image',
+          ext,
+          mimeType: getMimeType(ext),
+          doc
+        }
+      });
+    }
+
+    const buffer = await resolveDocumentBuffer(doc);
+    if (!buffer) {
+      return res.status(404).json({ success: false, message: 'Document file not found in storage.' });
+    }
+
+    let extractedText = '';
+    if (ext === 'docx') {
+      const zip = new PizZip(buffer);
+      const xml = zip.files['word/document.xml'] ? zip.files['word/document.xml'].asText() : '';
+      const paras = xml.split(/<\/w:p>/).map((p) =>
+        p.replace(/<w:br[^>]*\/>/g, '\n').replace(/<[^>]+>/g, '').trim()
+      ).filter(Boolean);
+      extractedText = paras.join('\n\n');
+    } else if (ext === 'pptx') {
+      const zip = new PizZip(buffer);
+      const slideNames = Object.keys(zip.files)
+        .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
+        .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+      const slideTexts = slideNames.map((name, i) => {
+        const xml = zip.files[name].asText();
+        const lines = xml.split(/<\/a:p>/).map((p) => p.replace(/<[^>]+>/g, '').trim()).filter(Boolean);
+        return `--- Slide ${i + 1} ---\n${lines.join('\n')}`;
+      });
+      extractedText = slideTexts.join('\n\n');
+    } else {
+      extractedText = buffer.toString('utf8');
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        previewType: 'text',
+        ext,
+        extractedText: extractedText || 'No readable text content found in this file. Click Download to open in desktop software.',
+        doc
+      }
+    });
+  } catch (err) {
+    console.error('[DOCUMENT PREVIEW ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to load document preview.' });
   }
 });
 

@@ -37,6 +37,7 @@ app.use('/api/programs', require('./server/routes/programs'));
 app.use('/api/photos', require('./server/routes/photos'));
 app.use('/api/videos', require('./server/routes/videos'));
 app.use('/api/documents', require('./server/routes/documents'));
+app.use('/api/ai', require('./server/routes/ai'));
 app.use('/api/finance', require('./server/routes/finance'));
 app.use('/api/sponsors', require('./server/routes/sponsors'));
 app.use('/api/social', require('./server/routes/social'));

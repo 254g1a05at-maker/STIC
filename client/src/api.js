@@ -2092,6 +2092,18 @@ export const api = {
     const query = new URLSearchParams(params).toString();
     return request(`/documents${query ? `?${query}` : ''}`);
   },
+  previewDocument: (id) => request(`/documents/${id}/preview`),
+  fetchDocumentBlobUrl: async (id) => {
+    const token = authState.getToken();
+    const res = await fetch(`${API_BASE}/documents/${id}/open`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) {
+      throw new Error('Could not open document file from storage.');
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
   uploadDocument: (formData) =>
     request('/documents', {
       method: 'POST',
@@ -2105,6 +2117,29 @@ export const api = {
   deleteDocument: (id) =>
     request(`/documents/${id}`, {
       method: 'DELETE'
+    }),
+
+  // Stic AI (OpenAI ChatGPT Integration)
+  getAiStatus: () => request('/ai/status'),
+  configureAiKey: (apiKey) =>
+    request('/ai/config', {
+      method: 'POST',
+      body: JSON.stringify({ api_key: apiKey })
+    }),
+  evaluateEventWithSticAi: (payload) =>
+    request('/ai/evaluate-event', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  generateDocumentWithSticAi: (formData) =>
+    request('/ai/generate-document', {
+      method: 'POST',
+      body: formData
+    }),
+  saveGeneratedDocumentToProgram: (payload) =>
+    request('/ai/save-generated-document', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     }),
 
   // Finance

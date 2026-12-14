@@ -135,9 +135,13 @@ async function sendResetOtpViaWebhook({ to, code, role }) {
     parsed = JSON.parse(text);
   } catch {}
 
-  if (!res.ok || (parsed && parsed.ok === false) || (parsed && parsed.success === false)) {
-    console.error('[FORGOT PASSWORD EMAIL ERROR]', res.status, text.slice(0, 300));
-    throw new Error(parsed?.message || parsed?.error || 'Could not deliver verification email. Please try again shortly.');
+  const looksLikeHtmlLogin = /<html|<!doctype|accounts\.google\.com/i.test(text);
+  if (!res.ok || !parsed || parsed.ok === false || parsed.success === false) {
+    console.error('[FORGOT PASSWORD EMAIL ERROR]', res.status, text.slice(0, 350));
+    if (looksLikeHtmlLogin) {
+      throw new Error('Google Apps Script returned a login page instead of sending email. Ensure Web app access is set to "Anyone" and use the /exec URL.');
+    }
+    throw new Error(parsed?.message || parsed?.error || 'Could not deliver verification email. Please check EMAIL_WEBHOOK_URL deployment.');
   }
 }
 

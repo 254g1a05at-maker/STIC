@@ -1918,6 +1918,21 @@ export const api = {
   },
   getRoles: () => request('/auth/roles'),
   getMe: () => request('/auth/me'),
+  sendForgotPasswordCode: (role, email) =>
+    request('/auth/forgot-password/send-code', {
+      method: 'POST',
+      body: JSON.stringify({ role, email })
+    }),
+  verifyForgotPasswordCode: (role, email, code) =>
+    request('/auth/forgot-password/verify-code', {
+      method: 'POST',
+      body: JSON.stringify({ role, email, code })
+    }),
+  resetForgotPassword: (role, email, code, newPassword) =>
+    request('/auth/forgot-password/reset', {
+      method: 'POST',
+      body: JSON.stringify({ role, email, code, newPassword })
+    }),
   changeCredentials: (data) =>
     request('/auth/change-credentials', {
       method: 'POST',

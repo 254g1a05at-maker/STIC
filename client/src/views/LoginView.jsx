@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, UserCheck, ArrowRight, Shield, AlertCircle, Sun, Moon, Globe, CheckCircle2 } from 'lucide-react';
+import { Lock, UserCheck, ArrowRight, ArrowLeft, Shield, AlertCircle, Sun, Moon, Globe, CheckCircle2, Mail, KeyRound } from 'lucide-react';
 import { api, authState } from '../api';
 import ClubAnimationStudio from '../components/ClubAnimationStudio';
 import ViewModeSwitch from '../components/ViewModeSwitch';
@@ -210,6 +210,108 @@ export default function LoginView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Forgot Password (@srit.ac.in 6-digit OTP) states
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotStep, setForgotStep] = useState('request'); // 'request' | 'verify' | 'reset'
+  const [forgotRole, setForgotRole] = useState('');
+  const [sritEmail, setSritEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotInfo, setForgotInfo] = useState('');
+
+  const openForgotMode = () => {
+    setForgotRole(selectedRole || '');
+    setSritEmail('');
+    setOtpCode('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setForgotStep('request');
+    setError('');
+    setForgotInfo('');
+    setForgotMode(true);
+  };
+
+  const handleSendOtp = async (e) => {
+    e.preventDefault();
+    if (!forgotRole) {
+      setError('Please select your role first.');
+      return;
+    }
+    const cleanEmail = sritEmail.trim().toLowerCase();
+    if (!/^[a-z0-9._%+-]+@srit\.ac\.in$/i.test(cleanEmail)) {
+      setError('Please enter a valid SRIT college email ending with @srit.ac.in');
+      return;
+    }
+
+    try {
+      setForgotLoading(true);
+      setError('');
+      setForgotInfo('');
+      const res = await api.sendForgotPasswordCode(forgotRole, cleanEmail);
+      setSritEmail(cleanEmail);
+      setForgotInfo(res.message || `A 6-digit code was sent to ${cleanEmail}`);
+      setForgotStep('verify');
+    } catch (err) {
+      setError(err.message || 'Could not send 6-digit verification code.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    const cleanCode = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Please enter the exact 6-digit code from your @srit.ac.in email.');
+      return;
+    }
+
+    try {
+      setForgotLoading(true);
+      setError('');
+      const res = await api.verifyForgotPasswordCode(forgotRole, sritEmail.trim().toLowerCase(), cleanCode);
+      setForgotInfo(res.message || 'Code verified! Set your new password below.');
+      setForgotStep('reset');
+    } catch (err) {
+      setError(err.message || 'Invalid verification code.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleResetAndLogin = async (e) => {
+    e.preventDefault();
+    if (newPassword.trim().length < 6) {
+      setError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('Passwords do not match. Please enter the same password twice.');
+      return;
+    }
+
+    try {
+      setForgotLoading(true);
+      setError('');
+      const res = await api.resetForgotPassword(forgotRole, sritEmail.trim().toLowerCase(), otpCode.trim(), newPassword.trim());
+      if (res.token && res.user) {
+        authState.setToken(res.token);
+        authState.setUser(res.user);
+        onLoginSuccess(res.user);
+      } else {
+        setForgotMode(false);
+        setSelectedRole(forgotRole);
+        setPassword('');
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to update password.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
   const selectedRoleObj = AVAILABLE_ROLES.find(r => r.name === selectedRole);
 
   const handleSubmit = async (e) => {
@@ -362,12 +464,39 @@ export default function LoginView({
                   filter: 'drop-shadow(0 4px 12px rgba(16, 185, 129, 0.35))'
                 }}
               />
-              <h1 className="split-login-title" style={{ margin: 0, fontSize: '1.75rem' }}>MEMBER LOGIN</h1>
+              <h1 className="split-login-title" style={{ margin: 0, fontSize: '1.75rem' }}>
+                {forgotMode ? 'RESET PASSWORD' : 'MEMBER LOGIN'}
+              </h1>
             </div>
             <p className="split-login-subtitle" style={{ fontSize: '0.88rem', margin: 0 }}>
-              Select your role from the dropdown below and enter your personal role password.
+              {forgotMode
+                ? 'Verify your @srit.ac.in email with a 6-digit code to set a new password.'
+                : 'Select your role from the dropdown below and enter your personal role password.'}
             </p>
           </div>
+
+          {/* Info / Success Banner (for Forgot Password OTP) */}
+          {forgotMode && forgotInfo && (
+            <div
+              style={{
+                backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                border: '1px solid rgba(16, 185, 129, 0.45)',
+                color: theme === 'light' ? '#047857' : '#6ee7b7',
+                padding: '11px 14px',
+                borderRadius: '10px',
+                fontSize: '0.83rem',
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                lineHeight: 1.45,
+                fontWeight: 600
+              }}
+            >
+              <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+              <span>{forgotInfo}</span>
+            </div>
+          )}
 
           {/* Error Banner */}
           {error && (
@@ -375,7 +504,7 @@ export default function LoginView({
               style={{
                 backgroundColor: 'rgba(244, 63, 94, 0.12)',
                 border: '1px solid rgba(244, 63, 94, 0.35)',
-                color: '#fca5a5',
+                color: theme === 'light' ? '#be123c' : '#fca5a5',
                 padding: '12px 14px',
                 borderRadius: '10px',
                 fontSize: '0.85rem',
@@ -391,8 +520,211 @@ export default function LoginView({
             </div>
           )}
 
-          {/* Real Authentication Form */}
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {forgotMode ? (
+            /* ==================================================
+               FORGOT PASSWORD (@srit.ac.in 6-DIGIT OTP FLOW)
+               ================================================== */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode(false);
+                  setError('');
+                  setForgotInfo('');
+                }}
+                style={{
+                  alignSelf: 'flex-start',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  color: '#ea580c',
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                <ArrowLeft size={15} />
+                <span>Back to Sign In</span>
+              </button>
+
+              {forgotStep === 'request' && (
+                <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="form-group">
+                    <label className="form-label" style={{ color: 'var(--text-main)', fontWeight: 700, fontSize: '0.86rem' }}>
+                      Select Your Role *
+                    </label>
+                    <select
+                      className="form-input"
+                      style={{ height: '48px', borderRadius: '12px', background: 'var(--bg-input)', color: 'var(--text-main)' }}
+                      value={forgotRole}
+                      onChange={(e) => {
+                        setForgotRole(e.target.value);
+                        setError('');
+                      }}
+                    >
+                      <option value="">-- Select Role --</option>
+                      {AVAILABLE_ROLES.map((role) => (
+                        <option key={role.name} value={role.name}>
+                          {role.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" style={{ color: 'var(--text-main)', fontWeight: 700, fontSize: '0.86rem' }}>
+                      SRIT College Email * <span style={{ color: '#ea580c', fontSize: '0.74rem' }}>(@srit.ac.in only)</span>
+                    </label>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <Mail size={17} style={{ position: 'absolute', left: '14px', color: 'var(--text-subtle)' }} />
+                      <input
+                        type="email"
+                        className="form-input"
+                        style={{ paddingLeft: '44px', height: '48px', borderRadius: '12px', background: 'var(--bg-input)', color: 'var(--text-main)' }}
+                        placeholder="yourname@srit.ac.in"
+                        value={sritEmail}
+                        onChange={(e) => {
+                          setSritEmail(e.target.value);
+                          setError('');
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="split-login-submit-btn"
+                    disabled={forgotLoading}
+                    style={{ height: '48px', borderRadius: '12px', fontSize: '0.92rem' }}
+                  >
+                    <span>{forgotLoading ? 'Sending 6-Digit Code...' : 'SEND 6-DIGIT CODE'}</span>
+                    {!forgotLoading && <ArrowRight size={17} />}
+                  </button>
+                </form>
+              )}
+
+              {forgotStep === 'verify' && (
+                <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="form-group">
+                    <label className="form-label" style={{ color: 'var(--text-main)', fontWeight: 700, fontSize: '0.86rem' }}>
+                      Enter 6-Digit Verification Code *
+                    </label>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <KeyRound size={17} style={{ position: 'absolute', left: '14px', color: 'var(--text-subtle)' }} />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        className="form-input"
+                        style={{
+                          paddingLeft: '44px',
+                          height: '52px',
+                          borderRadius: '12px',
+                          background: 'var(--bg-input)',
+                          color: 'var(--text-main)',
+                          fontSize: '1.25rem',
+                          fontWeight: 800,
+                          letterSpacing: '0.35em',
+                          fontFamily: 'monospace'
+                        }}
+                        placeholder="000000"
+                        value={otpCode}
+                        onChange={(e) => {
+                          setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                          setError('');
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="split-login-submit-btn"
+                    disabled={forgotLoading}
+                    style={{ height: '48px', borderRadius: '12px', fontSize: '0.92rem' }}
+                  >
+                    <span>{forgotLoading ? 'Verifying...' : 'VERIFY 6-DIGIT CODE'}</span>
+                    {!forgotLoading && <ArrowRight size={17} />}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={forgotLoading}
+                    onClick={() => {
+                      setForgotStep('request');
+                      setError('');
+                    }}
+                    style={{ justifyContent: 'center' }}
+                  >
+                    Resend or Change @srit.ac.in Email
+                  </button>
+                </form>
+              )}
+
+              {forgotStep === 'reset' && (
+                <form onSubmit={handleResetAndLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="form-group">
+                    <label className="form-label" style={{ color: 'var(--text-main)', fontWeight: 700, fontSize: '0.86rem' }}>
+                      New Password for {forgotRole} *
+                    </label>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      className="form-input"
+                      style={{ height: '48px', borderRadius: '12px', background: 'var(--bg-input)', color: 'var(--text-main)' }}
+                      placeholder="Minimum 6 characters..."
+                      value={newPassword}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value);
+                        setError('');
+                      }}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" style={{ color: 'var(--text-main)', fontWeight: 700, fontSize: '0.86rem' }}>
+                      Confirm New Password *
+                    </label>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      className="form-input"
+                      style={{ height: '48px', borderRadius: '12px', background: 'var(--bg-input)', color: 'var(--text-main)' }}
+                      placeholder="Re-enter new password..."
+                      value={confirmNewPassword}
+                      onChange={(e) => {
+                        setConfirmNewPassword(e.target.value);
+                        setError('');
+                      }}
+                    />
+                  </div>
+
+                  <label className="split-login-show-pass" style={{ marginTop: '-4px' }}>
+                    <input
+                      type="checkbox"
+                      checked={showPassword}
+                      onChange={(e) => setShowPassword(e.target.checked)}
+                    />
+                    <span>Show Password</span>
+                  </label>
+
+                  <button
+                    type="submit"
+                    className="split-login-submit-btn"
+                    disabled={forgotLoading}
+                    style={{ height: '48px', borderRadius: '12px', fontSize: '0.92rem' }}
+                  >
+                    <span>{forgotLoading ? 'Updating...' : 'SET PASSWORD & SIGN IN'}</span>
+                    {!forgotLoading && <ArrowRight size={17} />}
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : (
+            /* Real Authentication Form */
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {/* Role Dropdown Field - 12 ROLES */}
             <div className="form-group">
               <label
@@ -587,16 +919,36 @@ export default function LoginView({
               </div>
             </div>
 
-            {/* Show Password Checkbox */}
-            <label className="split-login-show-pass" style={{ marginTop: '-4px' }}>
-              <input
-                type="checkbox"
-                id="showPasswordCheckbox"
-                checked={showPassword}
-                onChange={(e) => setShowPassword(e.target.checked)}
-              />
-              <span>Show Password</span>
-            </label>
+            {/* Show Password & Forgot Password Row */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '-4px', gap: '10px', flexWrap: 'wrap' }}>
+              <label className="split-login-show-pass" style={{ marginTop: 0 }}>
+                <input
+                  type="checkbox"
+                  id="showPasswordCheckbox"
+                  checked={showPassword}
+                  onChange={(e) => setShowPassword(e.target.checked)}
+                />
+                <span>Show Password</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={openForgotMode}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  color: '#ea580c',
+                  fontSize: '0.86rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: '3px'
+                }}
+              >
+                Forgot Password?
+              </button>
+            </div>
 
             {/* Submit Button */}
             <button
@@ -633,6 +985,7 @@ export default function LoginView({
               {!loading && <ArrowRight size={18} />}
             </button>
           </form>
+          )}
 
           <SiteFooter compact />
         </div>

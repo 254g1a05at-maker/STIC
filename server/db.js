@@ -536,6 +536,19 @@ async function initSqliteSchema() {
     CREATE INDEX IF NOT EXISTS idx_activity_logs_id_desc ON activity_logs(id DESC);
     CREATE INDEX IF NOT EXISTS idx_activity_logs_role ON activity_logs(role);
     CREATE INDEX IF NOT EXISTS idx_activity_logs_department ON activity_logs(department);
+
+    -- PASSWORD RESET OTP CODES (@srit.ac.in verification)
+    CREATE TABLE IF NOT EXISTS password_reset_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      role TEXT NOT NULL,
+      email TEXT NOT NULL,
+      code TEXT NOT NULL,
+      expires_at_ms INTEGER NOT NULL,
+      created_at_ms INTEGER NOT NULL,
+      attempts INTEGER DEFAULT 0,
+      used INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_password_reset_lookup ON password_reset_codes(role, email);
   `);
 
   try {
@@ -879,6 +892,18 @@ async function initPgSchema() {
     CREATE INDEX IF NOT EXISTS idx_activity_logs_department ON activity_logs(department);
     CREATE INDEX IF NOT EXISTS idx_social_media_posts_published ON social_media_posts(published_at DESC);
     ALTER TABLE website_announcements ADD COLUMN IF NOT EXISTS program_id INTEGER;
+
+    CREATE TABLE IF NOT EXISTS password_reset_codes (
+      id SERIAL PRIMARY KEY,
+      role TEXT NOT NULL,
+      email TEXT NOT NULL,
+      code TEXT NOT NULL,
+      expires_at_ms BIGINT NOT NULL,
+      created_at_ms BIGINT NOT NULL,
+      attempts INTEGER DEFAULT 0,
+      used INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_password_reset_lookup ON password_reset_codes(role, email);
   `);
 }
 

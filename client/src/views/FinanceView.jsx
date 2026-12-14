@@ -1318,7 +1318,7 @@ export default function FinanceView({ showToast, openAddTrigger, onCloseAddTrigg
           {/* Spreadsheet Footer Summary Bar */}
           <div style={{
             display: 'flex',
-            justify: 'space-between',
+            justifyContent: 'space-between',
             alignItems: 'center',
             padding: '12px 20px',
             borderTop: '1px solid var(--border-subtle)',
@@ -1350,7 +1350,7 @@ export default function FinanceView({ showToast, openAddTrigger, onCloseAddTrigg
 
       {/* Visual Finance Analytics Charts (Real-time Database Connection) */}
       {overview && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '22px', marginBottom: '24px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '22px', marginBottom: '24px' }}>
           {/* 1. Monthly Cash Flows Bar Graph */}
           <div className="stic-card" style={{ marginBottom: 0 }}>
             <div className="card-header-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

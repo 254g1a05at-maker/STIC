@@ -1859,12 +1859,12 @@ export default function MembersView({ departments, showToast, openAddTrigger, on
                 style={{
                   position: 'sticky',
                   bottom: 0,
-                  background: 'var(--bg-surface-elevated, #131f33)',
+                  background: 'var(--bg-surface-elevated, #141418)',
                   borderTop: '1px solid var(--border-subtle)',
                   zIndex: 30,
                   padding: '16px 24px',
                   display: 'flex',
-                  justify: 'flex-end',
+                  justifyContent: 'flex-end',
                   alignItems: 'center',
                   gap: '12px',
                   flexShrink: 0

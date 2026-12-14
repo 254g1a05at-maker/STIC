@@ -1,12 +1,13 @@
 import React from 'react';
 
-export default function SRITLogo({ height = 40 }) {
+export default function SRITLogo({ height = 32 }) {
   return (
     <div
       style={{
+        height: '38px',
         background: '#ffffff',
         padding: '2px 8px',
-        borderRadius: '8px',
+        borderRadius: '9px',
         border: '1.5px solid #ea580c',
         boxShadow: '0 2px 8px rgba(15, 23, 42, 0.1)',
         display: 'inline-flex',

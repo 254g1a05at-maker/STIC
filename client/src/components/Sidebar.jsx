@@ -17,8 +17,6 @@ import {
   FolderOpen,
   ChevronDown,
   ChevronRight,
-  ChevronLeft,
-  Globe,
   Lock,
   X
 } from 'lucide-react';
@@ -148,7 +146,7 @@ export default function Sidebar({ currentView, setView, mobileOpen, setMobileOpe
             const isCollapsed = isCoreSection && isCoreCollapsed && !collapsed;
 
             return (
-              <div key={idx} style={{ marginBottom: '14px' }}>
+              <div key={idx} className="nav-section-group">
                 <div
                   className="nav-section-title"
                   onClick={() => isCoreSection && setIsCoreCollapsed(!isCoreCollapsed)}
@@ -175,13 +173,13 @@ export default function Sidebar({ currentView, setView, mobileOpen, setMobileOpe
                       }}
                       aria-label="Toggle Core Management"
                     >
-                      {isCoreCollapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                      {isCoreCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                     </button>
                   )}
                 </div>
 
                 {(!isCoreSection || !isCollapsed || collapsed) && (
-                  <div style={{ transition: 'all 0.25s ease-in-out' }}>
+                  <div className="nav-section-items">
                     {section.items.map((item) => {
                       const Icon = item.icon;
                       const isActive = currentView === item.id || (item.id === 'programs' && currentView === 'program-detail');
@@ -192,8 +190,10 @@ export default function Sidebar({ currentView, setView, mobileOpen, setMobileOpe
                           onClick={() => handleNav(item.id)}
                           title={item.label}
                         >
-                          <Icon size={18} />
-                          <span>{item.label}</span>
+                          <span className="nav-link-icon">
+                            <Icon size={17} />
+                          </span>
+                          <span className="nav-link-label">{item.label}</span>
                           {item.id === 'finance' && (
                             (user?.is_website_handler && !user?.permissions?.manage_finance) ||
                             user?.role === 'Content and Documentation Lead' ||
@@ -263,7 +263,17 @@ export default function Sidebar({ currentView, setView, mobileOpen, setMobileOpe
               <div className="name" title={currentUser?.full_name || currentUser?.role || 'Administrator'}>
                 {currentUser?.role === 'HOD' ? 'Head of Department' : currentUser?.role === 'STIC Website Handler' ? 'STIC Website Handler' : (currentUser?.full_name || currentUser?.role || 'Admin')}
               </div>
-              <div className="role" style={{ fontSize: '0.72rem', color: currentUser?.role === 'HOD' ? '#facc15' : currentUser?.is_website_handler ? '#38bdf8' : (currentUser?.role?.includes('Lead') ? '#facc15' : 'var(--primary-light)') }}>
+              <div
+                className="role"
+                style={{
+                  fontSize: '0.71rem',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  color: currentUser?.role === 'HOD' ? '#facc15' : currentUser?.is_website_handler ? '#38bdf8' : (currentUser?.role?.includes('Lead') ? '#facc15' : 'var(--primary-light)')
+                }}
+                title={currentUser?.role || 'Administrator'}
+              >
                 {currentUser?.role === 'HOD'
                   ? '🫡 Department Head'
                   : currentUser?.is_website_handler

@@ -370,7 +370,7 @@ export default function CoordinatorsView({
           </button>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(400px, 1fr))', gap: '22px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', gap: '22px' }}>
           {filteredPrograms.map((prog) => {
             const coords = prog.coordinators || [];
             const isFull = coords.length >= MAX_COORDINATORS_PER_EVENT;

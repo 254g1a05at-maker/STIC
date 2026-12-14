@@ -594,7 +594,7 @@ export default function DashboardView({
       </div>
 
       {/* 6. VISUAL ANALYTICS (SIDE-BY-SIDE CHARTS WITH REFINED SURFACES) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '24px', marginBottom: '32px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '24px', marginBottom: '32px' }}>
         {/* Monthly Activity Bar Chart */}
         <div className="stic-card" style={{ marginBottom: 0 }}>
           <div className="card-header-bar" style={{ padding: '20px 24px' }}>
@@ -719,7 +719,7 @@ export default function DashboardView({
       </div>
 
       {/* 8. RECENT ACTIVITY & LEDGER (PROGRAMS & FINANCIAL TRANSACTIONS) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '24px' }}>
         {/* Recent Programs Table */}
         <div className="stic-card" style={{ marginBottom: 0 }}>
           <div className="card-header-bar" style={{ padding: '20px 24px' }}>
@@ -912,7 +912,7 @@ export default function DashboardView({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
                 gap: '32px',
                 alignItems: 'stretch'
               }}

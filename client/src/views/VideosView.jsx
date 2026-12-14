@@ -309,7 +309,7 @@ export default function VideosView({ showToast, allPrograms }) {
             </button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: '20px' }}>
             {videos.map((v) => {
               const directMp4 = isDirectVideoFile(v);
               const playableUrl = directMp4 ? toMp4PlaybackUrl(v.video_url) : v.video_url;

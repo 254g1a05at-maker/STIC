@@ -693,7 +693,7 @@ export default function SocialMediaView({ showToast }) {
       {/* ======================================================== */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
         gap: '24px',
         marginBottom: '40px'
       }}>
@@ -1576,7 +1576,7 @@ export default function SocialMediaView({ showToast }) {
 
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
             gap: '24px'
           }}>
             {connectedApps.map((app) => {

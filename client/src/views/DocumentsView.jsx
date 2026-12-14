@@ -409,7 +409,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
             </div>
 
             {/* Program & Metadata Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px', marginBottom: '14px' }}>
               <div className="form-group">
                 <label className="form-label">2. Program (from Programs &amp; Events)</label>
                 <select
@@ -571,7 +571,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                     <span>Download Document ({(generatedResult.file_type || 'DOCX').toUpperCase()})</span>
                   </button>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 100px), 1fr))', gap: '8px' }}>
                     <button className="btn btn-outline btn-sm" onClick={() => matterRef.current?.focus()}>
                       <Edit3 size={14} /> Edit Notes
                     </button>

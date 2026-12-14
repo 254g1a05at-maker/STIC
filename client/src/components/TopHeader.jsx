@@ -3,13 +3,11 @@ import {
   Menu,
   Search,
   Plus,
-  ShieldCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Sun,
-  Moon,
-  Camera
+  Moon
 } from 'lucide-react';
 import { authState } from '../api';
 import SRITLogo from './SRITLogo';
@@ -51,7 +49,7 @@ export default function TopHeader({
 
   return (
     <header className={`top-header ${isMobile ? 'top-header-mobile' : ''}`}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '10px' : '16px', minWidth: 0 }}>
+      <div className="header-left-group" style={{ gap: isMobile ? '10px' : '14px' }}>
         {isMobile ? (
           <button
             type="button"
@@ -104,7 +102,7 @@ export default function TopHeader({
         )}
 
         {!isMobile && (
-          <form onSubmit={handleSearchSubmit} className="header-search" style={{ marginLeft: '4px' }}>
+          <form onSubmit={handleSearchSubmit} className="header-search">
             <div className="search-input-wrap">
               <Search size={16} className="search-icon-pos" />
               <input
@@ -121,7 +119,7 @@ export default function TopHeader({
         )}
       </div>
 
-      <div className="header-actions" style={{ gap: isMobile ? '8px' : '12px' }}>
+      <div className="header-actions" style={{ gap: isMobile ? '8px' : '10px' }}>
         {/* Desktop View & Mobile View Switcher Pill */}
         <ViewModeSwitch
           viewMode={viewMode}
@@ -129,11 +127,11 @@ export default function TopHeader({
           compact={isMobile}
         />
 
-        <div style={{ position: 'relative' }}>
+        <div style={{ position: 'relative', flexShrink: 0 }}>
           <button
-            className={`btn btn-primary btn-sm ${isMobile ? 'btn-icon-mobile' : ''}`}
+            className={`btn btn-primary btn-sm header-quick-btn ${isMobile ? 'btn-icon-mobile' : ''}`}
             onClick={() => setShowQuickMenu(!showQuickMenu)}
-            style={{ padding: isMobile ? '7px 9px' : '8px 14px', borderRadius: '10px' }}
+            style={{ height: '38px', padding: isMobile ? '0 10px' : '0 14px', borderRadius: '10px' }}
             title="Quick Action"
           >
             <Plus size={16} />
@@ -197,7 +195,7 @@ export default function TopHeader({
                   style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent' }}
                   onClick={() => { setShowQuickMenu(false); onOpenQuickAction('document'); }}
                 >
-                  + Create Document (Template)
+                  + Upload / Create Document
                 </button>
                 <button
                   className="btn btn-secondary btn-sm"
@@ -224,20 +222,23 @@ export default function TopHeader({
         {currentUser?.role && (
           <button
             type="button"
+            className="header-role-pill"
             onClick={() => setView('settings')}
             style={{
-              padding: '4px 12px 4px 6px',
+              height: '38px',
+              padding: '0 12px 0 6px',
               borderRadius: '999px',
               fontSize: '0.76rem',
               fontWeight: 700,
               background: 'var(--bg-surface-elevated)',
               border: '1px solid var(--border-subtle)',
               color: 'var(--text-main)',
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '8px',
               cursor: 'pointer',
-              transition: 'all 0.2s ease'
+              flexShrink: 0,
+              transition: 'border-color 0.15s ease, background-color 0.15s ease'
             }}
             title="Account Profile & Security Settings"
           >
@@ -312,19 +313,19 @@ export default function TopHeader({
         {/* SRIT Institutional Logo - Far Right Header Placement (Desktop) */}
         {!isMobile && (
           <div
+            className="header-srit-wrap"
             style={{
               display: 'flex',
               alignItems: 'center',
-              paddingLeft: '12px',
+              paddingLeft: '10px',
               borderLeft: '1px solid var(--border-subtle)',
-              marginLeft: '2px',
               cursor: 'pointer',
               flexShrink: 0
             }}
             title="Srinivasa Ramanujan Institute of Technology (SRIT)"
             onClick={() => setView('dashboard')}
           >
-            <SRITLogo height={40} />
+            <SRITLogo height={32} />
           </div>
         )}
       </div>

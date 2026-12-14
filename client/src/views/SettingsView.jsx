@@ -715,7 +715,7 @@ export default function SettingsView({ showToast, onRefreshStats }) {
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '16px' }}>
                     <div className="form-group">
                       <label className="form-label">Official Email</label>
                       <input

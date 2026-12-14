@@ -625,7 +625,7 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '22px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '22px' }}>
           <div className="stic-card" style={{ marginBottom: 0 }}>
             <div className="card-header-bar">
               <h3>Program Objectives & Details</h3>
@@ -739,7 +739,7 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
           </div>
 
           {program.videos && program.videos.length > 0 ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '18px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: '18px' }}>
               {program.videos.map((vid) => {
                 const rawUrl = vid.video_url || '';
                 const isDirectMp4 = vid.video_type === 'file' || rawUrl.startsWith('/uploads/') || rawUrl.includes('res.cloudinary.com/') || /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(rawUrl);
@@ -930,7 +930,7 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
             </div>
 
             {program.social_media && program.social_media.length > 0 ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '16px' }}>
                 {program.social_media.map((post) => (
                   <div key={post.id} className="stic-card" style={{ marginBottom: 0 }}>
                     <div className="card-body">
@@ -1021,7 +1021,7 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
           </div>
 
           {/* Two Tables: Money Collected vs Money Spent */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '22px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '22px' }}>
             {/* Money Collected Table */}
             <div className="stic-card" style={{ marginBottom: 0 }}>
               <div className="card-header-bar">

@@ -22,7 +22,7 @@ const DANGEROUS_EXTENSIONS = [
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     let folder = 'documents';
-    if (file.fieldname === 'photo') folder = 'photos';
+    if (file.fieldname === 'photo' || file.fieldname === 'pictures') folder = 'photos';
     else if (file.fieldname === 'video') folder = 'videos';
     else if (file.fieldname === 'receipt') folder = 'receipts';
     else if (file.fieldname === 'poster') folder = 'posters';

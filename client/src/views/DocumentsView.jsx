@@ -15,7 +15,8 @@ import {
   CheckCircle2,
   Bot,
   ExternalLink,
-  FolderOpen
+  FolderOpen,
+  ImagePlus
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -44,6 +45,10 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
 
   // Stic AI Document Studio State
   const [templateFile, setTemplateFile] = useState(null);
+  const [pictureItems, setPictureItems] = useState([]);
+  const [programPhotos, setProgramPhotos] = useState([]);
+  const [showGalleryPicker, setShowGalleryPicker] = useState(false);
+  const [loadingProgramPhotos, setLoadingProgramPhotos] = useState(false);
   const [aiProgramId, setAiProgramId] = useState('');
   const [aiTitle, setAiTitle] = useState('');
   const [aiCategory, setAiCategory] = useState('Report');
@@ -53,6 +58,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
   const [savingToDocs, setSavingToDocs] = useState(false);
   const [savedToDocsDone, setSavedToDocsDone] = useState(false);
   const [copied, setCopied] = useState(false);
+  const pictureUrlsRef = useRef([]);
 
   // Program Documents Archive state (synced with Programs & Events)
   const [programDocs, setProgramDocs] = useState([]);
@@ -92,6 +98,37 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
     };
   }, [viewerBlobUrl]);
 
+  // Clean up attached picture object URLs on unmount
+  useEffect(() => {
+    return () => {
+      pictureUrlsRef.current.forEach((u) => {
+        if (u && u.startsWith('blob:')) URL.revokeObjectURL(u);
+      });
+    };
+  }, []);
+
+  // Load selected program photos when program changes
+  useEffect(() => {
+    if (!aiProgramId || aiProgramId === '__general__') {
+      setProgramPhotos([]);
+      setShowGalleryPicker(false);
+      return;
+    }
+    let mounted = true;
+    setLoadingProgramPhotos(true);
+    api.getPhotos({ program_id: aiProgramId })
+      .then((res) => {
+        if (mounted) setProgramPhotos(res?.data || []);
+      })
+      .catch(() => {
+        if (mounted) setProgramPhotos([]);
+      })
+      .finally(() => {
+        if (mounted) setLoadingProgramPhotos(false);
+      });
+    return () => { mounted = false; };
+  }, [aiProgramId]);
+
   const fetchProgramDocuments = async () => {
     try {
       setDocsLoading(true);
@@ -106,10 +143,87 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
     }
   };
 
+  const addPictureFiles = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (incoming.length === 0) return;
+    const validExts = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+    const valid = incoming.filter((f) => validExts.includes(f.name.split('.').pop().toLowerCase()));
+    if (valid.length === 0) {
+      showToast('error', 'Unsupported Image Format', 'Please choose PNG, JPG, JPEG, or WEBP pictures.');
+      return;
+    }
+
+    setPictureItems((prev) => {
+      const remaining = Math.max(0, 12 - prev.length);
+      if (remaining === 0) {
+        showToast('info', 'Maximum 12 Pictures', 'Up to 12 pictures can be attached per document.');
+        return prev;
+      }
+      const next = valid.slice(0, remaining).map((file, idx) => {
+        const previewUrl = URL.createObjectURL(file);
+        pictureUrlsRef.current.push(previewUrl);
+        return {
+          id: `local-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          file,
+          remoteUrl: null,
+          previewUrl,
+          name: file.name,
+          caption: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          isObjectUrl: true
+        };
+      });
+      return [...prev, ...next];
+    });
+  };
+
+  const handleToggleProgramPhoto = (photo) => {
+    const existing = pictureItems.find((p) => p.remoteUrl && p.remoteUrl === photo.image_url);
+    if (existing) {
+      setPictureItems((prev) => prev.filter((p) => p.id !== existing.id));
+      return;
+    }
+    if (pictureItems.length >= 12) {
+      showToast('info', 'Maximum 12 Pictures', 'Remove a picture first to add another.');
+      return;
+    }
+    setPictureItems((prev) => [
+      ...prev,
+      {
+        id: `gallery-${photo.id}-${Date.now()}`,
+        file: null,
+        remoteUrl: photo.image_url,
+        previewUrl: photo.image_url,
+        name: (photo.title || `photo_${photo.id}`).replace(/\s+/g, '_') + '.jpg',
+        caption: photo.title || photo.caption || `Event Photo ${photo.id}`,
+        isObjectUrl: false
+      }
+    ]);
+  };
+
+  const handleRemovePicture = (id) => {
+    setPictureItems((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.isObjectUrl && target.previewUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
+  const handleUpdatePictureCaption = (id, caption) => {
+    setPictureItems((prev) => prev.map((p) => (p.id === id ? { ...p, caption } : p)));
+  };
+
   const handleTemplateSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const ext = file.name.split('.').pop().toLowerCase();
+    if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) {
+      addPictureFiles([file]);
+      showToast('info', 'Picture Added', `"${file.name}" was added to Stic AI Pictures and will be embedded in your document.`);
+      e.target.value = '';
+      return;
+    }
     const allowed = ['docx', 'doc', 'pptx', 'ppt', 'pdf', 'txt', 'md', 'html'];
     if (!allowed.includes(ext)) {
       showToast('error', 'Unsupported Format', 'Upload a DOCX, PPTX, PDF, TXT, or HTML template file.');
@@ -122,8 +236,8 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
   };
 
   const handleGenerateWithSticAi = async () => {
-    if (!pastedMatter.trim() || pastedMatter.trim().length < 8) {
-      showToast('error', 'Matter Required', 'Please enter or paste your document notes/matter for Stic AI.');
+    if ((!pastedMatter.trim() || pastedMatter.trim().length < 8) && pictureItems.length === 0) {
+      showToast('error', 'Matter or Pictures Required', 'Please enter your document notes/matter or attach pictures for Stic AI.');
       return;
     }
 
@@ -135,10 +249,31 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
       if (aiProgramId && aiProgramId !== '__general__') fd.append('program_id', aiProgramId);
       if (aiTitle.trim()) fd.append('title', aiTitle.trim());
       fd.append('category', aiCategory || 'Report');
-      fd.append('matter', pastedMatter.trim());
+      if (pastedMatter.trim()) fd.append('matter', pastedMatter.trim());
+
+      const localFiles = pictureItems.filter((p) => p.file);
+      const localCaptions = localFiles.map((p) => p.caption || p.name);
+      localFiles.forEach((p) => fd.append('pictures', p.file));
+      if (localCaptions.length > 0) {
+        fd.append('picture_captions', JSON.stringify(localCaptions));
+      }
+
+      const galleryPics = pictureItems
+        .filter((p) => !p.file && p.remoteUrl)
+        .map((p) => ({ url: p.remoteUrl, name: p.name, caption: p.caption || p.name }));
+      if (galleryPics.length > 0) {
+        fd.append('gallery_pictures', JSON.stringify(galleryPics));
+      }
+
+      const attachedSnapshots = pictureItems.map((p, idx) => ({
+        index: idx + 1,
+        previewUrl: p.previewUrl,
+        caption: p.caption || p.name,
+        name: p.name
+      }));
 
       const res = await api.generateDocumentWithSticAi(fd);
-      setGeneratedResult(res.data);
+      setGeneratedResult({ ...res.data, attachedSnapshots });
       showToast('success', 'Generated by Stic AI!', 'Your document is ready to preview, download, or upload to Program Documents.');
     } catch (err) {
       showToast('error', 'Stic AI Error', err.message);
@@ -455,9 +590,221 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
               />
             </div>
 
+            <div className="form-group" style={{ marginBottom: '14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                <label className="form-label" style={{ fontWeight: 700, margin: 0 }}>
+                  3. Add Pictures for Stic AI / Document (Optional — PNG, JPG, WEBP)
+                </label>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  {aiProgramId && aiProgramId !== '__general__' && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                      onClick={() => setShowGalleryPicker((s) => !s)}
+                    >
+                      <ImagePlus size={13} />
+                      <span>{showGalleryPicker ? 'Hide Program Photos' : `Pick from Program Photos (${programPhotos.length})`}</span>
+                    </button>
+                  )}
+                  {pictureItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                      onClick={() => {
+                        pictureItems.forEach((p) => {
+                          if (p.isObjectUrl && p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+                        });
+                        setPictureItems([]);
+                      }}
+                    >
+                      Clear ({pictureItems.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div
+                onClick={() => document.getElementById('sticAiPicturesInput').click()}
+                style={{
+                  border: '1.5px dashed #ea580c',
+                  borderRadius: '12px',
+                  padding: '12px 14px',
+                  textAlign: 'center',
+                  background: 'var(--bg-main)',
+                  cursor: 'pointer'
+                }}
+              >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#ea580c', fontWeight: 700, fontSize: '0.84rem' }}>
+                  <ImagePlus size={18} />
+                  <span>
+                    {pictureItems.length > 0
+                      ? `${pictureItems.length} Picture${pictureItems.length > 1 ? 's' : ''} Ready · Click to Add More (Max 12)`
+                      : 'Click to Upload Pictures (Event Photos, Posters, Screenshots)'}
+                  </span>
+                </div>
+                <input
+                  id="sticAiPicturesInput"
+                  type="file"
+                  multiple
+                  accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.gif"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    addPictureFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              {showGalleryPicker && aiProgramId && aiProgramId !== '__general__' && (
+                <div
+                  style={{
+                    marginTop: '10px',
+                    padding: '10px',
+                    borderRadius: '10px',
+                    border: '1px solid #ea580c',
+                    background: 'var(--bg-surface-elevated)'
+                  }}
+                >
+                  {loadingProgramPhotos ? (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Loading program photos...</div>
+                  ) : programPhotos.length === 0 ? (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>No photos uploaded under this Program yet.</div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: '8px' }}>
+                      {programPhotos.map((ph) => {
+                        const selected = pictureItems.some((item) => item.remoteUrl === ph.image_url);
+                        return (
+                          <button
+                            key={ph.id}
+                            type="button"
+                            onClick={() => handleToggleProgramPhoto(ph)}
+                            style={{
+                              position: 'relative',
+                              padding: 0,
+                              borderRadius: '8px',
+                              overflow: 'hidden',
+                              border: selected ? '2px solid #ea580c' : '1px solid var(--border-subtle)',
+                              background: 'var(--bg-main)',
+                              cursor: 'pointer',
+                              height: '68px'
+                            }}
+                            title={ph.title || ph.caption || 'Toggle photo'}
+                          >
+                            <img
+                              src={ph.image_url}
+                              alt={ph.title || 'Program photo'}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                            {selected && (
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  top: '4px',
+                                  right: '4px',
+                                  background: '#ea580c',
+                                  color: '#fff',
+                                  borderRadius: '999px',
+                                  padding: '1px 5px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 800
+                                }}
+                              >
+                                ✓
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {pictureItems.length > 0 && (
+                <div
+                  style={{
+                    marginTop: '10px',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 140px), 1fr))',
+                    gap: '10px'
+                  }}
+                >
+                  {pictureItems.map((pic, idx) => (
+                    <div
+                      key={pic.id}
+                      style={{
+                        border: '1px solid #ea580c',
+                        borderRadius: '10px',
+                        padding: '6px',
+                        background: 'var(--bg-main)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px'
+                      }}
+                    >
+                      <div style={{ position: 'relative', borderRadius: '7px', overflow: 'hidden', height: '84px', background: '#09090b' }}>
+                        <img
+                          src={pic.previewUrl}
+                          alt={pic.caption || pic.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: '4px',
+                            left: '4px',
+                            background: 'rgba(9, 9, 11, 0.8)',
+                            color: '#fff',
+                            borderRadius: '6px',
+                            padding: '1px 6px',
+                            fontSize: '0.66rem',
+                            fontWeight: 700
+                          }}
+                        >
+                          Fig {idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePicture(pic.id)}
+                          title="Remove picture"
+                          style={{
+                            position: 'absolute',
+                            top: '4px',
+                            right: '4px',
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '999px',
+                            border: 'none',
+                            background: 'rgba(220, 38, 38, 0.92)',
+                            color: '#fff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="Caption (optional)"
+                        value={pic.caption}
+                        onChange={(e) => handleUpdatePictureCaption(pic.id, e.target.value)}
+                        style={{ height: '28px', minHeight: '28px', padding: '4px 8px', fontSize: '0.72rem' }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="form-group">
               <label className="form-label" style={{ fontSize: '0.9rem', fontWeight: 700, color: '#ea580c' }}>
-                3. Matter / Notes / Prompt for Stic AI *
+                4. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 ? '*' : '(Optional when pictures attached)'}
               </label>
               <textarea
                 ref={matterRef}
@@ -518,6 +865,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   </h3>
                   <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: 0 }}>
                     File: <strong>{generatedResult.file_name}</strong> ({(generatedResult.file_size / 1024).toFixed(1)} KB)
+                    {generatedResult.embeddedImagesCount > 0 ? ` · ${generatedResult.embeddedImagesCount} Picture${generatedResult.embeddedImagesCount > 1 ? 's' : ''} Embedded` : ''}
                   </p>
                 </div>
 
@@ -607,6 +955,23 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   >
                     {generatedResult.formattedContent}
                   </div>
+                  {Array.isArray(generatedResult.attachedSnapshots) && generatedResult.attachedSnapshots.length > 0 && (
+                    <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
+                      <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#ea580c', marginBottom: '8px', textTransform: 'uppercase' }}>
+                        Embedded Pictures ({generatedResult.attachedSnapshots.length})
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '8px' }}>
+                        {generatedResult.attachedSnapshots.map((snap) => (
+                          <div key={snap.index} style={{ border: '1px solid var(--border-subtle)', borderRadius: '8px', overflow: 'hidden', background: 'var(--bg-surface)' }}>
+                            <img src={snap.previewUrl} alt={snap.caption} style={{ width: '100%', height: '74px', objectFit: 'cover', display: 'block' }} />
+                            <div style={{ padding: '4px 6px', fontSize: '0.68rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              Fig {snap.index}: {snap.caption}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (

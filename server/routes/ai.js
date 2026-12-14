@@ -8,7 +8,7 @@ const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload, saveBufferFile } = require('../upload');
+const { upload, uploadsBase, saveBufferFile } = require('../upload');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
@@ -127,7 +127,7 @@ async function resolveAiProviders() {
   return providers;
 }
 
-async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages = null, jsonMode = true, maxTokens = 2000, temperature = 0.45 }) {
+async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages = null, imageInputs = [], jsonMode = true, maxTokens = 2000, temperature = 0.45 }) {
   const providers = await resolveAiProviders();
   if (providers.length === 0) {
     const err = new Error('STIC - AI service is currently unavailable. Please contact the administrator.');
@@ -136,24 +136,51 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
     throw err;
   }
 
-  const chatMessages = extraMessages && Array.isArray(extraMessages)
+  const textOnlyMessages = extraMessages && Array.isArray(extraMessages)
     ? [{ role: 'system', content: systemPrompt }, ...extraMessages]
     : [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
       ];
 
+  const validVisionImages = (Array.isArray(imageInputs) ? imageInputs : [])
+    .filter((img) => img && img.buffer && ['png', 'jpg', 'jpeg', 'webp'].includes(img.ext) && img.buffer.length <= 2 * 1024 * 1024)
+    .slice(0, 3);
+
+  const buildProviderMessages = (provider) => {
+    const supportsVision = !provider.name.startsWith('groq') || /llama-4|vision/i.test(provider.model);
+    if (!supportsVision || validVisionImages.length === 0 || (extraMessages && Array.isArray(extraMessages))) {
+      return { messages: textOnlyMessages, hasVision: false };
+    }
+    const contentParts = [{ type: 'text', text: userPrompt }];
+    for (const img of validVisionImages) {
+      const mime = img.ext === 'png' ? 'image/png' : img.ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      contentParts.push({
+        type: 'image_url',
+        image_url: { url: `data:${mime};base64,${img.buffer.toString('base64')}` }
+      });
+    }
+    return {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: contentParts }
+      ],
+      hasVision: true
+    };
+  };
+
   // Avoid same-key dedupe blocking fallback model
   let lastError = null;
   for (const provider of providers) {
     try {
       const safeMaxTokens = provider.name.startsWith('groq') ? Math.min(maxTokens, 1200) : maxTokens;
-      const sendAttempt = async (withJsonMode) => {
+      const { messages: initialMessages, hasVision } = buildProviderMessages(provider);
+      const sendAttempt = async (withJsonMode, msgs = initialMessages) => {
         const body = {
           model: provider.model,
           temperature,
           max_tokens: safeMaxTokens,
-          messages: chatMessages
+          messages: msgs
         };
         if (withJsonMode) {
           body.response_format = { type: 'json_object' };
@@ -171,9 +198,12 @@ async function callChatGpt({ systemPrompt, userPrompt, messages: extraMessages =
         return { res, payload };
       };
 
-      let { res: response, payload: data } = await sendAttempt(jsonMode);
+      let { res: response, payload: data } = await sendAttempt(jsonMode, initialMessages);
+      if (!response.ok && response.status === 400 && hasVision) {
+        ({ res: response, payload: data } = await sendAttempt(jsonMode, textOnlyMessages));
+      }
       if (!response.ok && response.status === 400 && jsonMode) {
-        ({ res: response, payload: data } = await sendAttempt(false));
+        ({ res: response, payload: data } = await sendAttempt(false, textOnlyMessages));
       }
 
       if (!response.ok) {
@@ -278,7 +308,201 @@ function extractTemplateContext(filePath, ext) {
   return result;
 }
 
-function buildFreshDocxBuffer({ title, content, programLabel }) {
+function getImageDimensions(buffer, ext = '') {
+  try {
+    if (!buffer || buffer.length < 24) return { width: 1000, height: 625 };
+    // PNG
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      return {
+        width: buffer.readUInt32BE(16) || 1000,
+        height: buffer.readUInt32BE(20) || 625
+      };
+    }
+    // JPEG SOF marker scan
+    if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < buffer.length) {
+        if (buffer[i] !== 0xff) {
+          i += 1;
+          continue;
+        }
+        const marker = buffer[i + 1];
+        if (
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf)
+        ) {
+          return {
+            height: buffer.readUInt16BE(i + 5) || 625,
+            width: buffer.readUInt16BE(i + 7) || 1000
+          };
+        }
+        const blockLen = buffer.readUInt16BE(i + 2);
+        if (!blockLen || blockLen < 2) break;
+        i += 2 + blockLen;
+      }
+    }
+    // WEBP
+    if (ext === 'webp' || (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP')) {
+      const chunkType = buffer.toString('ascii', 12, 16);
+      if (chunkType === 'VP8 ' && buffer.length >= 30) {
+        return {
+          width: buffer.readUInt16LE(26) & 0x3fff,
+          height: buffer.readUInt16LE(28) & 0x3fff
+        };
+      }
+      if (chunkType === 'VP8L' && buffer.length >= 25) {
+        const b1 = buffer[21];
+        const b2 = buffer[22];
+        const b3 = buffer[23];
+        const b4 = buffer[24];
+        return {
+          width: 1 + (((b2 & 0x3f) << 8) | b1),
+          height: 1 + (((b4 & 0x0f) << 10) | (b3 << 2) | ((b2 & 0xc0) >> 6))
+        };
+      }
+      if (chunkType === 'VP8X' && buffer.length >= 30) {
+        return {
+          width: 1 + buffer.readUIntLE(24, 3),
+          height: 1 + buffer.readUIntLE(27, 3)
+        };
+      }
+    }
+  } catch {}
+  return { width: 1000, height: 625 };
+}
+
+function computeEmuSize(pxW, pxH, maxW = 4754880, maxH = 3291840) {
+  const safeW = Math.max(1, Number(pxW) || 1000);
+  const safeH = Math.max(1, Number(pxH) || 625);
+  const scale = Math.min(maxW / (safeW * 9525), maxH / (safeH * 9525));
+  return {
+    cx: Math.max(457200, Math.round(safeW * 9525 * scale)),
+    cy: Math.max(457200, Math.round(safeH * 9525 * scale))
+  };
+}
+
+function buildDocxImageParagraphXml({ rId, cx, cy, docPrId, name, caption }) {
+  const drawingPara = `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="140" w:after="60"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="${escapeXml(name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const captionPara = caption
+    ? `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="140"/></w:pPr><w:r><w:rPr><w:i/><w:color w:val="475569"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">${escapeXml(caption)}</w:t></w:r></w:p>`
+    : '';
+  return drawingPara + captionPara;
+}
+
+function appendImagesToDocxZip(zip, images = []) {
+  if (!Array.isArray(images) || images.length === 0) return;
+  if (!zip.files['word/document.xml']) return;
+
+  // 1. Ensure [Content_Types].xml declares each image extension
+  if (zip.files['[Content_Types].xml']) {
+    let ctXml = zip.files['[Content_Types].xml'].asText();
+    const mimeMap = {
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp',
+      gif: 'image/gif'
+    };
+    const usedExts = new Set(images.map((im) => (im.ext || 'png').toLowerCase()));
+    for (const ext of usedExts) {
+      const mime = mimeMap[ext];
+      if (!mime) continue;
+      const re = new RegExp(`Extension=["']${ext}["']`, 'i');
+      if (!re.test(ctXml) && ctXml.includes('</Types>')) {
+        ctXml = ctXml.replace('</Types>', `  <Default Extension="${ext}" ContentType="${mime}"/>\n</Types>`);
+      }
+    }
+    zip.file('[Content_Types].xml', ctXml);
+  }
+
+  // 2. Ensure word/_rels/document.xml.rels exists & compute safe unique rIds
+  let relsXml = zip.files['word/_rels/document.xml.rels']
+    ? zip.files['word/_rels/document.xml.rels'].asText()
+    : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+  if (/<Relationships([^>]*)\/>/.test(relsXml)) {
+    relsXml = relsXml.replace(/<Relationships([^>]*)\/>/, '<Relationships$1></Relationships>');
+  }
+
+  let maxRidNum = 10;
+  for (const m of relsXml.matchAll(/Id=["']rId(\d+)["']/gi)) {
+    const n = Number(m[1]);
+    if (Number.isFinite(n) && n >= maxRidNum) maxRidNum = n + 1;
+  }
+
+  // 3. Ensure namespaces on <w:document>
+  let docXml = zip.files['word/document.xml'].asText();
+  const requiredNs = {
+    'xmlns:r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+    'xmlns:wp': 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+    'xmlns:a': 'http://schemas.openxmlformats.org/drawingml/2006/main',
+    'xmlns:pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'
+  };
+  docXml = docXml.replace(/<w:document([^>]*)>/, (full, attrs) => {
+    let extra = '';
+    for (const [k, v] of Object.entries(requiredNs)) {
+      if (!attrs.includes(`${k}=`)) extra += ` ${k}="${v}"`;
+    }
+    return `<w:document${attrs}${extra}>`;
+  });
+
+  // 4. Write media bytes, rel entries, and build XML blocks (support {{IMAGE_1}} / {{PHOTO_1}} placeholders too)
+  const newRels = [];
+  const unplacedParagraphs = [];
+
+  images.forEach((img, idx) => {
+    const ext = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(img.ext) ? img.ext : 'png';
+    const mediaRelPath = `media/stic_img_${idx + 1}.${ext}`;
+    const rId = `rId${maxRidNum + idx + 1}`;
+    zip.file(`word/${mediaRelPath}`, img.buffer);
+    newRels.push(
+      `  <Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${mediaRelPath}"/>`
+    );
+
+    const dims = getImageDimensions(img.buffer, ext);
+    const { cx, cy } = computeEmuSize(dims.width, dims.height);
+    const captionLabel = img.caption || `Figure ${idx + 1}: ${img.name || `Picture ${idx + 1}`}`;
+    const blockXml = buildDocxImageParagraphXml({
+      rId,
+      cx,
+      cy,
+      docPrId: 1001 + idx,
+      name: img.name || `stic_picture_${idx + 1}.${ext}`,
+      caption: captionLabel
+    });
+
+    const num = idx + 1;
+    const tokenRe = new RegExp(`(?:\\{\\{\\s*(?:IMAGE|PHOTO|PIC)_?${num}\\s*\\}\\}|\\[\\[\\s*(?:IMAGE|PHOTO|PIC)_?${num}\\s*\\]\\])`, 'gi');
+    const paraMatchRe = new RegExp(`<w:p\\b[^>]*>(?:(?!</w:p>).)*?(?:\\{\\{\\s*(?:IMAGE|PHOTO|PIC)_?${num}\\s*\\}\\}|\\[\\[\\s*(?:IMAGE|PHOTO|PIC)_?${num}\\s*\\]\\])(?:(?!</w:p>).)*?</w:p>`, 'gis');
+    if (paraMatchRe.test(docXml)) {
+      docXml = docXml.replace(paraMatchRe, blockXml);
+    } else if (tokenRe.test(docXml)) {
+      docXml = docXml.replace(tokenRe, captionLabel);
+      unplacedParagraphs.push(blockXml);
+    } else {
+      unplacedParagraphs.push(blockXml);
+    }
+  });
+
+  relsXml = relsXml.replace('</Relationships>', `${newRels.join('\n')}\n</Relationships>`);
+  zip.file('word/_rels/document.xml.rels', relsXml);
+
+  if (unplacedParagraphs.length > 0) {
+    const galleryHeading = `<w:p><w:pPr><w:spacing w:before="220" w:after="100"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="C2410C"/><w:sz w:val="24"/></w:rPr><w:t>VISUAL DOCUMENTATION &amp; PHOTOGRAPHS</w:t></w:r></w:p>`;
+    const sectionBlock = galleryHeading + unplacedParagraphs.join('');
+    const sectIdx = docXml.lastIndexOf('<w:sectPr');
+    const bodyCloseIdx = docXml.lastIndexOf('</w:body>');
+    const insertIdx = sectIdx !== -1 ? sectIdx : bodyCloseIdx;
+    if (insertIdx !== -1) {
+      docXml = docXml.slice(0, insertIdx) + sectionBlock + docXml.slice(insertIdx);
+    }
+  }
+
+  zip.file('word/document.xml', docXml);
+}
+
+function buildFreshDocxBuffer({ title, content, programLabel, images = [] }) {
   const zip = new PizZip();
   zip.file(
     '[Content_Types].xml',
@@ -286,6 +510,11 @@ function buildFreshDocxBuffer({ title, content, programLabel }) {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="png" ContentType="image/png"/>
+  <Default Extension="jpg" ContentType="image/jpeg"/>
+  <Default Extension="jpeg" ContentType="image/jpeg"/>
+  <Default Extension="webp" ContentType="image/webp"/>
+  <Default Extension="gif" ContentType="image/gif"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 </Types>`
   );
@@ -331,7 +560,7 @@ function buildFreshDocxBuffer({ title, content, programLabel }) {
   zip.file(
     'word/document.xml',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
     ${paraXml.filter(Boolean).join('\n    ')}
     <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>
@@ -339,10 +568,14 @@ function buildFreshDocxBuffer({ title, content, programLabel }) {
 </w:document>`
   );
 
+  if (images.length > 0) {
+    appendImagesToDocxZip(zip, images);
+  }
+
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placeholderValues = {}, hasPlaceholders }) {
+function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placeholderValues = {}, hasPlaceholders, images = [] }) {
   const templateData = {
     ...placeholderValues,
     TITLE: title,
@@ -360,7 +593,11 @@ function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placehold
       const zip = new PizZip(fileBuffer);
       const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true });
       doc.render(templateData);
-      return doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
+      const outZip = doc.getZip();
+      if (images.length > 0) {
+        appendImagesToDocxZip(outZip, images);
+      }
+      return outZip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
     } catch (err) {
       console.warn('[DOCXTEMPLATER RENDER FALLBACK]', err.message);
     }
@@ -373,6 +610,7 @@ function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placehold
     if (fileName.startsWith('word/') && fileName.endsWith('.xml')) {
       let xml = zip.files[fileName].asText();
       Object.entries(templateData).forEach(([k, v]) => {
+        if (/^(?:IMAGE|PHOTO|PIC)_?\d+$/i.test(k)) return;
         const safe = escapeXml(String(v || '')).replace(/\r?\n/g, '<w:br/>');
         const reDouble = new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'gi');
         const reBracket = new RegExp(`\\[\\[\\s*${k}\\s*\\]\\]`, 'gi');
@@ -408,6 +646,10 @@ function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placehold
     }
   }
 
+  if (images.length > 0) {
+    appendImagesToDocxZip(zip, images);
+  }
+
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
@@ -437,7 +679,7 @@ function injectIntoExistingPptx(fileBuffer, { title, formattedContent, placehold
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-async function appendContentToPdf(existingBuffer, { title, formattedContent, programLabel }) {
+async function appendContentToPdf(existingBuffer, { title, formattedContent, programLabel, images = [] }) {
   const pdfDoc = existingBuffer ? await PDFDocument.load(existingBuffer, { ignoreEncryption: true }) : await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -496,6 +738,50 @@ async function appendContentToPdf(existingBuffer, { title, formattedContent, pro
       drawWrapped(trimmed.replace(/^#{1,3}\s+/, ''), 12, true, rgb(0.76, 0.25, 0.05));
     } else {
       drawWrapped(trimmed, 10.5, false, rgb(0.12, 0.16, 0.23));
+    }
+  }
+
+  if (Array.isArray(images) && images.length > 0) {
+    y -= 14;
+    drawWrapped('VISUAL DOCUMENTATION & PHOTOGRAPHS', 12, true, rgb(0.76, 0.25, 0.05));
+    y -= 6;
+
+    for (let idx = 0; idx < images.length; idx++) {
+      const img = images[idx];
+      try {
+        let embedded = null;
+        if (img.ext === 'png') {
+          embedded = await pdfDoc.embedPng(img.buffer);
+        } else if (img.ext === 'jpg' || img.ext === 'jpeg') {
+          embedded = await pdfDoc.embedJpg(img.buffer);
+        }
+        if (!embedded) {
+          drawWrapped(`Figure ${idx + 1}: ${img.caption || img.name || 'Attached Picture'} (embedded format note: PNG/JPG supported natively in PDF)`, 9.5, false, rgb(0.35, 0.42, 0.52));
+          continue;
+        }
+        const dims = embedded.scale(1);
+        const scale = Math.min(maxLineWidth / dims.width, 260 / dims.height, 1);
+        const drawW = dims.width * scale;
+        const drawH = dims.height * scale;
+
+        if (y - drawH - 28 < margin) {
+          page = pdfDoc.addPage([pageWidth, pageHeight]);
+          y = pageHeight - margin;
+        }
+
+        const drawX = margin + (maxLineWidth - drawW) / 2;
+        page.drawImage(embedded, {
+          x: drawX,
+          y: y - drawH,
+          width: drawW,
+          height: drawH
+        });
+        y -= drawH + 14;
+        drawWrapped(`Figure ${idx + 1}: ${img.caption || img.name || `Picture ${idx + 1}`}`, 9.5, false, rgb(0.35, 0.42, 0.52));
+        y -= 10;
+      } catch {
+        drawWrapped(`Figure ${idx + 1}: ${img.caption || img.name || 'Picture'} (could not embed in PDF)`, 9.5, false, rgb(0.45, 0.45, 0.45));
+      }
     }
   }
 
@@ -782,45 +1068,157 @@ Include 6 specific improvementPoints numbered "01" through "06".`;
   }
 });
 
-// POST /api/ai/generate-document — Stic AI Document Studio (replaces My Templates)
-router.post('/generate-document', requireAuth, upload.single('template_file'), async (req, res) => {
-  try {
-    const matter = String(req.body?.matter || '').trim();
-    const requestedTitle = String(req.body?.title || '').trim();
-    const programId = req.body?.program_id ? Number(req.body.program_id) : null;
-    const category = String(req.body?.category || 'Generated Document').trim();
+function cleanupRequestFiles(req) {
+  const candidates = [];
+  if (req.file) candidates.push(req.file);
+  if (req.files && Array.isArray(req.files)) {
+    candidates.push(...req.files);
+  } else if (req.files && typeof req.files === 'object') {
+    Object.values(req.files).forEach((arr) => {
+      if (Array.isArray(arr)) candidates.push(...arr);
+    });
+  }
+  for (const f of candidates) {
+    if (f?.path && fs.existsSync(f.path)) {
+      try { fs.unlinkSync(f.path); } catch {}
+    }
+  }
+}
 
-    if (!matter || matter.length < 8) {
-      if (req.file?.path && fs.existsSync(req.file.path)) {
-        try { fs.unlinkSync(req.file.path); } catch {}
+async function resolveGalleryImageBuffer(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (rawUrl.startsWith('/uploads/')) {
+    const rel = rawUrl.replace('/uploads/', '').replace(/\.\.[/\\]/g, '');
+    const full = path.join(uploadsBase, rel);
+    if (full.startsWith(uploadsBase) && fs.existsSync(full)) {
+      const ext = path.extname(full).replace('.', '').toLowerCase() || 'jpg';
+      return { buffer: fs.readFileSync(full), ext };
+    }
+    return null;
+  }
+  if (/^https:\/\//i.test(rawUrl)) {
+    try {
+      const r = await fetch(rawUrl);
+      if (!r.ok) return null;
+      const ab = await r.arrayBuffer();
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      let ext = path.extname(new URL(rawUrl).pathname).replace('.', '').toLowerCase();
+      if (!['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) {
+        ext = ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg';
       }
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter your document matter, notes, or prompt for Stic AI.'
+      return { buffer: Buffer.from(ab), ext };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// POST /api/ai/generate-document — Stic AI Document Studio (replaces My Templates)
+router.post(
+  '/generate-document',
+  requireAuth,
+  upload.fields([
+    { name: 'template_file', maxCount: 1 },
+    { name: 'pictures', maxCount: 12 }
+  ]),
+  async (req, res) => {
+    try {
+      let matter = String(req.body?.matter || '').trim();
+      const requestedTitle = String(req.body?.title || '').trim();
+      const programId = req.body?.program_id ? Number(req.body.program_id) : null;
+      const category = String(req.body?.category || 'Generated Document').trim();
+
+      let templateUpload = req.files?.template_file?.[0] || null;
+      const pictureUploads = Array.isArray(req.files?.pictures) ? req.files.pictures : [];
+
+      let parsedCaptions = [];
+      if (req.body?.picture_captions) {
+        try {
+          const parsed = JSON.parse(req.body.picture_captions);
+          if (Array.isArray(parsed)) parsedCaptions = parsed;
+        } catch {}
+      }
+
+      const attachedImages = [];
+
+      // If someone dropped an image directly into template_file, handle it cleanly as an attached picture too
+      if (templateUpload) {
+        const tmplExt = path.extname(templateUpload.originalname).replace('.', '').toLowerCase();
+        if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(tmplExt)) {
+          attachedImages.push({
+            buffer: fs.readFileSync(templateUpload.path),
+            ext: tmplExt,
+            name: templateUpload.originalname,
+            caption: templateUpload.originalname.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ')
+          });
+          templateUpload = null;
+        }
+      }
+
+      pictureUploads.forEach((f, idx) => {
+        const picExt = path.extname(f.originalname).replace('.', '').toLowerCase() || 'jpg';
+        const cap = String(parsedCaptions[idx] || '').trim() || f.originalname.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+        attachedImages.push({
+          buffer: fs.readFileSync(f.path),
+          ext: picExt,
+          name: f.originalname,
+          caption: cap
+        });
       });
-    }
 
-    let programInfo = null;
-    if (programId) {
-      programInfo = await db
-        .prepare('SELECT id, name, program_code, event_date, venue, description FROM programs WHERE id = ?')
-        .get(programId);
-    }
+      if (req.body?.gallery_pictures) {
+        try {
+          const galleryList = JSON.parse(req.body.gallery_pictures);
+          if (Array.isArray(galleryList)) {
+            for (const g of galleryList.slice(0, 12)) {
+              const resolved = await resolveGalleryImageBuffer(g?.url);
+              if (resolved) {
+                attachedImages.push({
+                  buffer: resolved.buffer,
+                  ext: resolved.ext,
+                  name: g?.name || 'program_photo.' + resolved.ext,
+                  caption: String(g?.caption || '').trim() || 'Program Photo'
+                });
+              }
+            }
+          }
+        } catch {}
+      }
 
-    let ext = 'docx';
-    let templateCtx = { placeholders: [], textSnippet: '', hasPlaceholders: false };
-    let uploadedTemplateBuffer = null;
+      if ((!matter || matter.length < 8) && attachedImages.length === 0) {
+        cleanupRequestFiles(req);
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter your document matter/notes or attach pictures for Stic AI.'
+        });
+      }
 
-    if (req.file) {
-      ext = path.extname(req.file.originalname).replace('.', '').toLowerCase() || 'docx';
-      uploadedTemplateBuffer = fs.readFileSync(req.file.path);
-      templateCtx = extractTemplateContext(req.file.path, ext);
-    }
+      if (!matter || matter.length < 8) {
+        matter = `Prepare an official STIC visual documentation report titled "${requestedTitle || category}" incorporating the ${attachedImages.length} attached photograph(s): ${attachedImages.map((i, idx) => `(${idx + 1}) ${i.caption}`).join(', ')}.`;
+      }
 
-    const programLabel = programInfo ? `${programInfo.name} (${programInfo.program_code})` : 'General STIC';
+      let programInfo = null;
+      if (programId) {
+        programInfo = await db
+          .prepare('SELECT id, name, program_code, event_date, venue, description FROM programs WHERE id = ?')
+          .get(programId);
+      }
 
-    const systemPrompt = `You are "Stic AI", the official document writer & formatting assistant for CSE - STIC (Sustainable Technology & Innovation Club) at SRIT.
-The user may have uploaded a template file and given rough notes or matter. Craft a complete, clean, formal, ready-to-submit document using proper headings, clean paragraphs, bullet points, and SRIT CSE-STIC context.
+      let ext = 'docx';
+      let templateCtx = { placeholders: [], textSnippet: '', hasPlaceholders: false };
+      let uploadedTemplateBuffer = null;
+
+      if (templateUpload) {
+        ext = path.extname(templateUpload.originalname).replace('.', '').toLowerCase() || 'docx';
+        uploadedTemplateBuffer = fs.readFileSync(templateUpload.path);
+        templateCtx = extractTemplateContext(templateUpload.path, ext);
+      }
+
+      const programLabel = programInfo ? `${programInfo.name} (${programInfo.program_code})` : 'General STIC';
+
+      const systemPrompt = `You are "Stic AI", the official document writer & formatting assistant for CSE - STIC (Sustainable Technology & Innovation Club) at SRIT.
+The user may have uploaded a template file, attached event/reference pictures, and given rough notes or matter. Craft a complete, clean, formal, ready-to-submit document using proper headings, clean paragraphs, bullet points, and SRIT CSE-STIC context. When pictures are attached, naturally incorporate a concise Visual Documentation / Photographs overview referencing them (note that the portal automatically embeds the full-resolution pictures into the downloadable file).
 Respond strictly in valid JSON with this exact schema:
 {
   "documentTitle": "<clear formal document title>",
@@ -831,97 +1229,125 @@ Respond strictly in valid JSON with this exact schema:
   }
 }`;
 
-    const userPrompt = [
-      `Requested Title: ${requestedTitle || '(auto-generate a strong official title)'}`,
-      `Document Category: ${category}`,
-      `Target Program: ${programLabel}`,
-      programInfo ? `Program Details: Date=${programInfo.event_date || 'TBD'}, Venue=${programInfo.venue || 'SRIT'}, Summary=${programInfo.description || ''}` : '',
-      req.file ? `Uploaded Template File: ${req.file.originalname} (.${ext.toUpperCase()})` : 'No external template uploaded (output clean formatted DOCX).',
-      templateCtx.placeholders.length ? `Detected Placeholders in Template: ${templateCtx.placeholders.join(', ')}` : '',
-      templateCtx.textSnippet ? `Uploaded Template Reference Content:\n${templateCtx.textSnippet}` : '',
-      `User Notes / Matter:\n${matter}`
-    ].filter(Boolean).join('\n\n');
+      const picturesSummaryText = attachedImages.length > 0
+        ? `Attached Pictures (${attachedImages.length} will be embedded automatically in the final document):\n` +
+          attachedImages.map((im, idx) => `- Figure ${idx + 1} (${im.name}): ${im.caption}`).join('\n')
+        : '';
 
-    const ai = await callChatGpt({ systemPrompt, userPrompt, jsonMode: true, maxTokens: 2400, temperature: 0.4 });
+      const userPrompt = [
+        `Requested Title: ${requestedTitle || '(auto-generate a strong official title)'}`,
+        `Document Category: ${category}`,
+        `Target Program: ${programLabel}`,
+        programInfo ? `Program Details: Date=${programInfo.event_date || 'TBD'}, Venue=${programInfo.venue || 'SRIT'}, Summary=${programInfo.description || ''}` : '',
+        templateUpload ? `Uploaded Template File: ${templateUpload.originalname} (.${ext.toUpperCase()})` : 'No external template uploaded (output clean formatted DOCX).',
+        templateCtx.placeholders.length ? `Detected Placeholders in Template: ${templateCtx.placeholders.join(', ')}` : '',
+        templateCtx.textSnippet ? `Uploaded Template Reference Content:\n${templateCtx.textSnippet}` : '',
+        picturesSummaryText,
+        `User Notes / Matter:\n${matter}`
+      ].filter(Boolean).join('\n\n');
 
-    const finalTitle = requestedTitle || ai.documentTitle || `STIC_${category.replace(/\s+/g, '_')}`;
-    const formattedContent = ai.formattedContent || matter;
-    const placeholderValues = ai.placeholderValues && typeof ai.placeholderValues === 'object' ? ai.placeholderValues : {};
+      const ai = await callChatGpt({
+        systemPrompt,
+        userPrompt,
+        imageInputs: attachedImages,
+        jsonMode: true,
+        maxTokens: 2400,
+        temperature: 0.4
+      });
 
-    let outputBuffer;
-    let outExt = ext;
+      const finalTitle = requestedTitle || ai.documentTitle || `STIC_${category.replace(/\s+/g, '_')}`;
+      const formattedContent = ai.formattedContent || matter;
+      const placeholderValues = ai.placeholderValues && typeof ai.placeholderValues === 'object' ? ai.placeholderValues : {};
 
-    if (req.file && uploadedTemplateBuffer) {
-      if (ext === 'docx') {
-        outputBuffer = injectIntoExistingDocx(uploadedTemplateBuffer, {
-          title: finalTitle,
-          formattedContent,
-          placeholderValues,
-          hasPlaceholders: templateCtx.hasPlaceholders
-        });
-      } else if (ext === 'pptx') {
-        outputBuffer = injectIntoExistingPptx(uploadedTemplateBuffer, {
-          title: finalTitle,
-          formattedContent,
-          placeholderValues
-        });
-      } else if (ext === 'pdf') {
-        outputBuffer = await appendContentToPdf(uploadedTemplateBuffer, {
-          title: finalTitle,
-          formattedContent,
-          programLabel
-        });
+      let outputBuffer;
+      let outExt = ext;
+
+      if (templateUpload && uploadedTemplateBuffer) {
+        if (ext === 'docx') {
+          outputBuffer = injectIntoExistingDocx(uploadedTemplateBuffer, {
+            title: finalTitle,
+            formattedContent,
+            placeholderValues,
+            hasPlaceholders: templateCtx.hasPlaceholders,
+            images: attachedImages
+          });
+        } else if (ext === 'pptx') {
+          outputBuffer = injectIntoExistingPptx(uploadedTemplateBuffer, {
+            title: finalTitle,
+            formattedContent,
+            placeholderValues
+          });
+        } else if (ext === 'pdf') {
+          outputBuffer = await appendContentToPdf(uploadedTemplateBuffer, {
+            title: finalTitle,
+            formattedContent,
+            programLabel,
+            images: attachedImages
+          });
+        } else {
+          outExt = 'docx';
+          outputBuffer = buildFreshDocxBuffer({
+            title: finalTitle,
+            content: formattedContent,
+            programLabel,
+            images: attachedImages
+          });
+        }
       } else {
         outExt = 'docx';
-        outputBuffer = buildFreshDocxBuffer({ title: finalTitle, content: formattedContent, programLabel });
+        outputBuffer = buildFreshDocxBuffer({
+          title: finalTitle,
+          content: formattedContent,
+          programLabel,
+          images: attachedImages
+        });
       }
-    } else {
-      outExt = 'docx';
-      outputBuffer = buildFreshDocxBuffer({ title: finalTitle, content: formattedContent, programLabel });
+
+      cleanupRequestFiles(req);
+
+      const safeBase = finalTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'STIC_Document';
+      const outputFilename = `${safeBase}_SticAI_${Date.now()}.${outExt}`;
+      const generatedUrl = await saveBufferFile(outputBuffer, outputFilename, 'generated');
+
+      logActivity(req, {
+        department: 'Content & Documentation',
+        action: 'Generated',
+        change: `Stic AI generated "${finalTitle}" (${outExt.toUpperCase()}${attachedImages.length ? `, ${attachedImages.length} pictures embedded` : ''})`
+      });
+
+      return res.json({
+        success: true,
+        message: 'Stic AI generated your document successfully!',
+        data: {
+          title: finalTitle,
+          formattedContent,
+          aiImprovements: ai.aiImprovements || '',
+          download_url: generatedUrl,
+          file_name: outputFilename,
+          file_size: outputBuffer.length,
+          file_type: outExt,
+          embeddedImagesCount: attachedImages.length,
+          attachedPictures: attachedImages.map((im, idx) => ({
+            index: idx + 1,
+            name: im.name,
+            caption: im.caption
+          })),
+          program_id: programId,
+          program_name: programInfo ? `${programInfo.name} (${programInfo.program_code})` : null,
+          category
+        }
+      });
+    } catch (err) {
+      cleanupRequestFiles(req);
+      console.error('[STIC AI DOC GENERATE ERROR]', err);
+      return res.status(err.status || 500).json({
+        success: false,
+        code: err.code || 'AI_ERROR',
+        message: err.message || 'Stic AI failed to generate document.'
+      });
     }
-
-    if (req.file?.path && fs.existsSync(req.file.path)) {
-      try { fs.unlinkSync(req.file.path); } catch {}
-    }
-
-    const safeBase = finalTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'STIC_Document';
-    const outputFilename = `${safeBase}_SticAI_${Date.now()}.${outExt}`;
-    const generatedUrl = await saveBufferFile(outputBuffer, outputFilename, 'generated');
-
-    logActivity(req, {
-      department: 'Content & Documentation',
-      action: 'Generated',
-      change: `Stic AI generated "${finalTitle}" (${outExt.toUpperCase()})`
-    });
-
-    return res.json({
-      success: true,
-      message: 'Stic AI generated your document successfully!',
-      data: {
-        title: finalTitle,
-        formattedContent,
-        aiImprovements: ai.aiImprovements || '',
-        download_url: generatedUrl,
-        file_name: outputFilename,
-        file_size: outputBuffer.length,
-        file_type: outExt,
-        program_id: programId,
-        program_name: programInfo ? `${programInfo.name} (${programInfo.program_code})` : null,
-        category
-      }
-    });
-  } catch (err) {
-    if (req.file?.path && fs.existsSync(req.file.path)) {
-      try { fs.unlinkSync(req.file.path); } catch {}
-    }
-    console.error('[STIC AI DOC GENERATE ERROR]', err);
-    return res.status(err.status || 500).json({
-      success: false,
-      code: err.code || 'AI_ERROR',
-      message: err.message || 'Stic AI failed to generate document.'
-    });
   }
-});
+);
 
 // POST /api/ai/save-generated-document — Save Stic AI generated file straight into Program Documents
 router.post('/save-generated-document', requireAuth, async (req, res) => {

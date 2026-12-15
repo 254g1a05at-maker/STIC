@@ -830,8 +830,11 @@ function getMimeType(extOrName) {
     png: 'image/png',
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
+    jfif: 'image/jpeg',
     webp: 'image/webp',
     gif: 'image/gif',
+    bmp: 'image/bmp',
+    avif: 'image/avif',
     svg: 'image/svg+xml',
     html: 'text/html; charset=utf-8',
     htm: 'text/html; charset=utf-8',
@@ -843,6 +846,219 @@ function getMimeType(extOrName) {
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+    });
+}
+
+function resolveZipEntryCaseInsensitive(zip, entryPath) {
+  if (zip.files[entryPath]) return zip.files[entryPath];
+  const lower = entryPath.toLowerCase();
+  const matchedKey = Object.keys(zip.files).find((k) => k.toLowerCase() === lower);
+  return matchedKey ? zip.files[matchedKey] : null;
+}
+
+function buildZipMediaMap(zip, relsPath, baseFolder) {
+  const ridMap = {};
+  const imageExts = new Set(['png', 'jpg', 'jpeg', 'jfif', 'webp', 'gif', 'bmp', 'avif', 'svg']);
+  const relsFile = resolveZipEntryCaseInsensitive(zip, relsPath);
+  if (!relsFile) return ridMap;
+
+  const relsXml = relsFile.asText();
+  for (const m of relsXml.matchAll(/<Relationship\b([^>]+?)\/?>/gi)) {
+    const attrs = m[1] || '';
+    const idMatch = attrs.match(/\bId=["']([^"']+)["']/i);
+    const targetMatch = attrs.match(/\bTarget=["']([^"']+)["']/i);
+    const typeMatch = attrs.match(/\bType=["']([^"']+)["']/i);
+    const modeMatch = attrs.match(/\bTargetMode=["']([^"']+)["']/i);
+    if (!idMatch || !targetMatch) continue;
+
+    const rId = idMatch[1];
+    const target = targetMatch[1];
+    const relType = (typeMatch?.[1] || '').toLowerCase();
+    if (relType && !relType.includes('/image') && !imageExts.has(path.extname(target).replace('.', '').toLowerCase())) {
+      continue;
+    }
+
+    if (modeMatch?.[1]?.toLowerCase() === 'external') {
+      if (/^https?:\/\//i.test(target)) {
+        ridMap[rId] = { src: target, name: path.basename(target), zipPath: null };
+      }
+      continue;
+    }
+
+    const cleanTarget = target.startsWith('/')
+      ? target.slice(1)
+      : path.posix.normalize(`${baseFolder}/${target}`);
+    const entry = resolveZipEntryCaseInsensitive(zip, cleanTarget);
+    if (!entry || entry.dir) continue;
+
+    const ext = path.extname(cleanTarget).replace('.', '').toLowerCase();
+    if (!imageExts.has(ext)) continue;
+
+    try {
+      const imgBuf = entry.asNodeBuffer();
+      const mime = getMimeType(ext);
+      ridMap[rId] = {
+        src: `data:${mime};base64,${imgBuf.toString('base64')}`,
+        name: path.basename(cleanTarget),
+        zipPath: entry.name.toLowerCase()
+      };
+    } catch {}
+  }
+  return ridMap;
+}
+
+function extractRichXmlParagraphs(xml, ridMap, usedZipPaths) {
+  const blocks = [];
+  const textLines = [];
+  const cleanedXml = String(xml || '').replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/gi, '');
+  const chunks = cleanedXml.split(/<\/w:p>/i);
+
+  for (const chunk of chunks) {
+    const seenParaRids = new Set();
+    const paraImages = [];
+    for (const imgMatch of chunk.matchAll(/\b(?:r:embed|r:id|r:link)=["'](rId[^"']+)["']/gi)) {
+      const rId = imgMatch[1];
+      if (!rId || seenParaRids.has(rId)) continue;
+      const media = ridMap[rId];
+      if (media?.src) {
+        seenParaRids.add(rId);
+        if (media.zipPath) usedZipPaths.add(media.zipPath);
+        paraImages.push({ type: 'image', src: media.src, name: media.name });
+      }
+    }
+
+    const isHeading =
+      /<w:pStyle\b[^>]*w:val=["']Heading\d*["']/i.test(chunk) ||
+      (/<w:b\b/i.test(chunk) && /<w:jc\b[^>]*w:val=["']center["']/i.test(chunk));
+
+    const plainText = decodeXmlEntities(
+      chunk
+        .replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/gi, ' ')
+        .replace(/<w:br[^>]*\/>/gi, '\n')
+        .replace(/<w:tab[^>]*\/>/gi, '  ')
+        .replace(/<[^>]+>/g, '')
+    )
+      .replace(/[ \t]+\n/g, '\n')
+      .trim();
+
+    if (plainText) {
+      textLines.push(plainText);
+      blocks.push({
+        type: isHeading && plainText.length <= 140 ? 'heading' : 'text',
+        text: plainText
+      });
+    }
+    for (const imgBlock of paraImages) {
+      blocks.push(imgBlock);
+    }
+  }
+
+  return { blocks, textLines };
+}
+
+function extractDocxRichPreview(buffer) {
+  const zip = new PizZip(buffer);
+  const ridMap = buildZipMediaMap(zip, 'word/_rels/document.xml.rels', 'word');
+  const usedZipPaths = new Set();
+
+  const docEntry = resolveZipEntryCaseInsensitive(zip, 'word/document.xml');
+  const docXml = docEntry ? docEntry.asText() : '';
+  const { blocks, textLines } = extractRichXmlParagraphs(docXml, ridMap, usedZipPaths);
+
+  // Also capture any images in headers/footers or unreferenced word/media files
+  const imageExts = new Set(['png', 'jpg', 'jpeg', 'jfif', 'webp', 'gif', 'bmp', 'avif', 'svg']);
+  const extraImages = [];
+  Object.keys(zip.files)
+    .filter((f) => /^word\/media\//i.test(f) && !zip.files[f].dir)
+    .sort()
+    .forEach((f) => {
+      const lower = f.toLowerCase();
+      if (usedZipPaths.has(lower)) return;
+      const ext = path.extname(f).replace('.', '').toLowerCase();
+      if (!imageExts.has(ext)) return;
+      try {
+        const imgBuf = zip.files[f].asNodeBuffer();
+        extraImages.push({
+          type: 'image',
+          src: `data:${getMimeType(ext)};base64,${imgBuf.toString('base64')}`,
+          name: path.basename(f)
+        });
+      } catch {}
+    });
+
+  if (extraImages.length > 0) {
+    if (blocks.length > 0) {
+      blocks.push({ type: 'heading', text: 'Document Images & Embedded Pictures' });
+    }
+    blocks.push(...extraImages);
+  }
+
+  const extractedImages = blocks.filter((b) => b.type === 'image').map(({ src, name }) => ({ src, name }));
+  return {
+    blocks,
+    extractedImages,
+    extractedText: textLines.join('\n\n')
+  };
+}
+
+function extractPptxRichPreview(buffer) {
+  const zip = new PizZip(buffer);
+  const blocks = [];
+  const textLines = [];
+  const slideNames = Object.keys(zip.files)
+    .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
+    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+
+  slideNames.forEach((slidePath, i) => {
+    const slideFileName = path.basename(slidePath);
+    const relsPath = `ppt/slides/_rels/${slideFileName}.rels`;
+    const ridMap = buildZipMediaMap(zip, relsPath, 'ppt/slides');
+    const xml = zip.files[slidePath].asText();
+    const slideHeading = `Slide ${i + 1}`;
+    blocks.push({ type: 'heading', text: slideHeading });
+
+    const lines = xml
+      .split(/<\/a:p>/i)
+      .map((p) => decodeXmlEntities(p.replace(/<[^>]+>/g, '')).trim())
+      .filter(Boolean);
+    if (lines.length > 0) {
+      const bodyText = lines.join('\n');
+      blocks.push({ type: 'text', text: bodyText });
+      textLines.push(`--- ${slideHeading} ---\n${bodyText}`);
+    } else {
+      textLines.push(`--- ${slideHeading} ---`);
+    }
+
+    const seenRids = new Set();
+    for (const imgMatch of xml.matchAll(/\b(?:r:embed|r:id|r:link)=["'](rId[^"']+)["']/gi)) {
+      const rId = imgMatch[1];
+      if (!rId || seenRids.has(rId)) continue;
+      const media = ridMap[rId];
+      if (media?.src) {
+        seenRids.add(rId);
+        blocks.push({ type: 'image', src: media.src, name: media.name });
+      }
+    }
+  });
+
+  const extractedImages = blocks.filter((b) => b.type === 'image').map(({ src, name }) => ({ src, name }));
+  return {
+    blocks,
+    extractedImages,
+    extractedText: textLines.join('\n\n')
+  };
 }
 
 // GET /api/documents/:id/open — serve file inline so clicking opens cleanly
@@ -886,7 +1102,7 @@ router.get('/:id/preview', requireAuth, async (req, res) => {
     }
 
     const ext = String(doc.file_type || path.extname(doc.file_name || '').replace('.', '')).toLowerCase();
-    const inlineTypes = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'html', 'htm'];
+    const inlineTypes = ['pdf', 'png', 'jpg', 'jpeg', 'jfif', 'webp', 'gif', 'bmp', 'avif', 'svg', 'html', 'htm'];
 
     if (inlineTypes.includes(ext)) {
       return res.json({
@@ -906,26 +1122,23 @@ router.get('/:id/preview', requireAuth, async (req, res) => {
     }
 
     let extractedText = '';
+    let blocks = [];
+    let extractedImages = [];
     if (ext === 'docx') {
-      const zip = new PizZip(buffer);
-      const xml = zip.files['word/document.xml'] ? zip.files['word/document.xml'].asText() : '';
-      const paras = xml.split(/<\/w:p>/).map((p) =>
-        p.replace(/<w:br[^>]*\/>/g, '\n').replace(/<[^>]+>/g, '').trim()
-      ).filter(Boolean);
-      extractedText = paras.join('\n\n');
+      const rich = extractDocxRichPreview(buffer);
+      extractedText = rich.extractedText;
+      blocks = rich.blocks;
+      extractedImages = rich.extractedImages;
     } else if (ext === 'pptx') {
-      const zip = new PizZip(buffer);
-      const slideNames = Object.keys(zip.files)
-        .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
-        .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
-      const slideTexts = slideNames.map((name, i) => {
-        const xml = zip.files[name].asText();
-        const lines = xml.split(/<\/a:p>/).map((p) => p.replace(/<[^>]+>/g, '').trim()).filter(Boolean);
-        return `--- Slide ${i + 1} ---\n${lines.join('\n')}`;
-      });
-      extractedText = slideTexts.join('\n\n');
+      const rich = extractPptxRichPreview(buffer);
+      extractedText = rich.extractedText;
+      blocks = rich.blocks;
+      extractedImages = rich.extractedImages;
     } else {
       extractedText = buffer.toString('utf8');
+      if (extractedText.trim()) {
+        blocks = [{ type: 'text', text: extractedText }];
+      }
     }
 
     return res.json({
@@ -933,7 +1146,9 @@ router.get('/:id/preview', requireAuth, async (req, res) => {
       data: {
         previewType: 'text',
         ext,
-        extractedText: extractedText || 'No readable text content found in this file. Click Download to open in desktop software.',
+        extractedText: extractedText || (extractedImages.length > 0 ? `${extractedImages.length} embedded picture(s) found.` : 'No readable text content found in this file. Click Download to open in desktop software.'),
+        blocks,
+        extractedImages,
         doc
       }
     });

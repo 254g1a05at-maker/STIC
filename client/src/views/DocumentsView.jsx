@@ -1271,13 +1271,92 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                     padding: '24px',
                     maxHeight: '65vh',
                     overflowY: 'auto',
-                    whiteSpace: 'pre-wrap',
                     fontSize: '0.92rem',
                     lineHeight: 1.7,
                     color: 'var(--text-main)'
                   }}
                 >
-                  {viewerData.extractedText}
+                  {Array.isArray(viewerData.extractedImages) && viewerData.extractedImages.length > 0 && (
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 10px',
+                        marginBottom: '14px',
+                        borderRadius: '999px',
+                        background: 'rgba(234, 88, 12, 0.14)',
+                        border: '1px solid rgba(234, 88, 12, 0.45)',
+                        color: '#ea580c',
+                        fontSize: '0.76rem',
+                        fontWeight: 700
+                      }}
+                    >
+                      {viewerData.extractedImages.length} Embedded Picture{viewerData.extractedImages.length > 1 ? 's' : ''} Loaded
+                    </div>
+                  )}
+
+                  {Array.isArray(viewerData.blocks) && viewerData.blocks.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {viewerData.blocks.map((block, bIdx) => {
+                        if (block.type === 'image' && block.src) {
+                          return (
+                            <figure
+                              key={`doc-img-${bIdx}`}
+                              style={{
+                                margin: '6px 0',
+                                textAlign: 'center',
+                                padding: '10px',
+                                borderRadius: '10px',
+                                background: 'var(--bg-main)',
+                                border: '1px solid rgba(234, 88, 12, 0.35)'
+                              }}
+                            >
+                              <img
+                                src={block.src}
+                                alt={block.name || `Document Picture ${bIdx + 1}`}
+                                style={{
+                                  maxWidth: '100%',
+                                  maxHeight: '460px',
+                                  borderRadius: '8px',
+                                  display: 'block',
+                                  margin: '0 auto',
+                                  objectFit: 'contain'
+                                }}
+                              />
+                              {block.name && (
+                                <figcaption style={{ marginTop: '6px', fontSize: '0.75rem', color: 'var(--text-subtle)' }}>
+                                  {block.name}
+                                </figcaption>
+                              )}
+                            </figure>
+                          );
+                        }
+                        if (block.type === 'heading') {
+                          return (
+                            <h4
+                              key={`doc-hd-${bIdx}`}
+                              style={{
+                                margin: '8px 0 2px',
+                                color: '#ea580c',
+                                fontWeight: 800,
+                                fontSize: '1.02rem'
+                              }}
+                            >
+                              {block.text}
+                            </h4>
+                          );
+                        }
+                        return (
+                          <div key={`doc-txt-${bIdx}`} style={{ whiteSpace: 'pre-wrap' }}>
+                            {block.text}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{viewerData.extractedText}</div>
+                  )}
                 </div>
               ) : (
                 <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>

@@ -3,6 +3,7 @@ import { Send, X, Sparkles, RotateCcw, Copy, Check, MessageSquare } from 'lucide
 import { api } from '../api';
 
 const VIEW_LABELS = {
+  login: 'Member Login Page',
   dashboard: 'Executive Dashboard',
   members: 'Club Members & Core Team',
   departments: 'Departments & Wings',
@@ -171,7 +172,7 @@ export default function SticAiBot({
 
   const captureCurrentPageSnapshot = () => {
     try {
-      const mainEl = document.querySelector('.content-area');
+      const mainEl = document.querySelector('.content-area') || document.querySelector('.split-login-left');
       const raw = mainEl ? mainEl.innerText : '';
       return raw.replace(/\n{3,}/g, '\n\n').trim().slice(0, 3200);
     } catch {
@@ -226,15 +227,24 @@ export default function SticAiBot({
     setTimeout(() => setCopiedIdx(null), 1800);
   };
 
-  const quickPrompts = [
-    `Summarize what is on the ${pageTitle} page`,
-    'Suggest a UN SDG Hackathon idea for STIC',
-    'How do our events align with Club Objectives?',
-    'Draft a formal club event announcement'
-  ];
+  const isLoginPage = currentView === 'login';
+
+  const quickPrompts = isLoginPage
+    ? [
+        'How do I sign in to STIC Member Portal?',
+        'How do I reset my password using @srit.ac.in?',
+        'Tell me about CSE - STIC Vision & Objectives',
+        'What programs & events does STIC organize?'
+      ]
+    : [
+        `Summarize what is on the ${pageTitle} page`,
+        'Suggest a UN SDG Hackathon idea for STIC',
+        'How do our events align with Club Objectives?',
+        'Draft a formal club event announcement'
+      ];
 
   return (
-    <div className={`stic-ai-bot-root ${isMobile ? 'is-mobile' : 'is-desktop'}`}>
+    <div className={`stic-ai-bot-root ${isMobile ? 'is-mobile' : 'is-desktop'} ${isLoginPage ? 'is-login' : ''}`}>
       {/* Expanded ChatGPT-style Conversation Window */}
       {isOpen && (
         <section className="stic-ai-chat-panel" aria-label="STIC - AI Assistant">

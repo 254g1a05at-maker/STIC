@@ -3682,6 +3682,15 @@ img {
   bottom: 124px;
 }
 
+.stic-ai-bot-root.is-login {
+  bottom: 20px;
+}
+
+.stic-ai-bot-root.is-login.is-mobile {
+  right: 14px;
+  bottom: 20px;
+}
+
 .stic-ai-launcher-btn {
   display: inline-flex;
   align-items: center;

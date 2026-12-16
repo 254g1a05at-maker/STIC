@@ -299,6 +299,12 @@ export default function App() {
             }
           }}
         />
+        <SticAiBot
+          currentView="login"
+          selectedProgramId={null}
+          currentUser={null}
+          isMobile={isMobile}
+        />
         <Toast toasts={toasts} onDismiss={dismissToast} />
       </>
     );

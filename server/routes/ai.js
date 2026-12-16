@@ -6,7 +6,7 @@ const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const { db } = require('../db');
-const { requireAuth } = require('../auth');
+const { requireAuth, optionalAuth } = require('../auth');
 const { logActivity } = require('../activity');
 const { upload, uploadsBase, saveBufferFile } = require('../upload');
 
@@ -879,9 +879,80 @@ async function buildPortalKnowledgeContext(user, { currentView, selectedProgramI
   return sections.join('\n\n');
 }
 
-// POST /api/ai/chat — Conversational ChatGPT-like assistant ("STIC - AI") aware of the active page & portal data
-router.post('/chat', requireAuth, async (req, res) => {
+const guestChatRateMap = new Map();
+
+function checkGuestChatRateLimit(ip) {
+  const key = String(ip || 'unknown');
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const maxRequests = 25;
+  const entry = guestChatRateMap.get(key);
+  if (!entry || now - entry.windowStart > windowMs) {
+    guestChatRateMap.set(key, { count: 1, windowStart: now });
+    return true;
+  }
+  if (entry.count >= maxRequests) return false;
+  entry.count += 1;
+  return true;
+}
+
+// Helper: Public-safe context for visitors on the Member Login Page (strictly no private data)
+async function buildPublicLoginKnowledgeContext({ pageTitle, pageSnapshot }) {
+  const sections = [];
+  sections.push('Visitor Status: On Member Login Page (Not Yet Signed In)');
+  sections.push(`Currently Open Page: ${pageTitle || 'STIC Member Login Page'}`);
+  sections.push(
+    'Login & Password Help:\n' +
+    '- Members sign in using the 12 official STIC roles dropdown (HOD, Coordinator 1, Coordinator 2, President, Vice President, Co-Vice President, Secretary, STIC Website Handler, Content and Documentation Lead, Social Media Lead, Finance & Accounts Lead, Technical Lead) and their role password.\n' +
+    '- Forgot Password: Click "Forgot Password?" on the Member Login form, select your role, verify your official @srit.ac.in college email with the 6-digit OTP code, and set a new password.'
+  );
+
   try {
+    const [deptRows, programRows, announcementRows] = await Promise.all([
+      db.prepare('SELECT name FROM departments').all().catch(() => []),
+      db.prepare('SELECT name, category, event_date, venue, status FROM programs ORDER BY id DESC LIMIT 12').all().catch(() => []),
+      db.prepare('SELECT title, message FROM website_announcements WHERE is_active = 1 ORDER BY id DESC LIMIT 5').all().catch(() => [])
+    ]);
+
+    if (deptRows.length) {
+      sections.push(`Club Wings / Departments: ${deptRows.map((d) => d.name).join(' | ')}`);
+    }
+    if (programRows.length) {
+      sections.push(
+        `Public Programs & Events:\n` +
+        programRows.map((p) => `- ${p.name} (${p.status || 'Planned'}, Date: ${p.event_date || 'TBD'}, Venue: ${p.venue || 'SRIT'})`).join('\n')
+      );
+    }
+    if (announcementRows.length) {
+      sections.push(
+        `Public Announcements:\n` +
+        announcementRows.map((a) => `- ${a.title}: ${a.message}`).join('\n')
+      );
+    }
+  } catch (e) {
+    console.warn('[STIC AI PUBLIC CONTEXT WARN]', e.message);
+  }
+
+  if (pageSnapshot && String(pageSnapshot).trim()) {
+    sections.push(`Visible Text on Login Screen:\n${String(pageSnapshot).trim().slice(0, 1200)}`);
+  }
+
+  return sections.join('\n\n');
+}
+
+// POST /api/ai/chat — Conversational ChatGPT-like assistant ("STIC - AI") aware of active page (authenticated or login guest)
+router.post('/chat', optionalAuth, async (req, res) => {
+  try {
+    if (!req.user) {
+      const clientIp = req.ip || req.headers['x-forwarded-for'] || 'guest';
+      if (!checkGuestChatRateLimit(clientIp)) {
+        return res.status(429).json({
+          success: false,
+          message: 'Too many chat requests from this device right now. Please sign in or wait a few minutes.'
+        });
+      }
+    }
+
     const {
       messages = [],
       currentView = 'dashboard',
@@ -901,22 +972,32 @@ router.post('/chat', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please enter a message for STIC - AI.' });
     }
 
-    const liveContext = await buildPortalKnowledgeContext(req.user, {
-      currentView,
-      selectedProgramId,
-      pageTitle,
-      pageSnapshot
-    });
+    const liveContext = req.user
+      ? await buildPortalKnowledgeContext(req.user, {
+          currentView,
+          selectedProgramId,
+          pageTitle,
+          pageSnapshot
+        })
+      : await buildPublicLoginKnowledgeContext({
+          pageTitle,
+          pageSnapshot
+        });
+
+    const authAccessRule = req.user
+      ? 'You can answer BOTH portal questions and general questions.'
+      : 'The visitor is currently on the public Member Login Page and NOT yet signed in. Do NOT reveal, guess, or disclose any passwords, private member details, personal emails/phones, or financial data. Help them with STIC info, programs, roles, login/forgot-password steps, or general questions.';
 
     const systemPrompt = `You are "STIC - AI", the intelligent assistant embedded in the CSE - STIC (Sustainable Technology & Innovation Club) portal at SRIT (Srinivasa Ramanujan Institute of Technology).
 
 Behave like ChatGPT: helpful, clear, smart, well-structured, friendly, and accurate.
+${authAccessRule}
 You can answer BOTH:
-1) Any question about what is currently on the user's open page, club metrics, events/programs, departments, documents, announcements, or how to navigate/use any feature of the STIC portal.
+1) Any question about what is currently on the user's open page, CSE-STIC vision/objectives, club programs, or how to use the STIC portal (including logging in or resetting a password via @srit.ac.in).
 2) Any general knowledge, coding, writing, event planning, research, UN SDG, documentation, or brainstorming request—just like ChatGPT.
 
 IMPORTANT SECURITY RULE:
-Never disclose, speculate about, or reveal any internal API keys, database credentials, environment variables, JWT secrets, or server internals.
+Never disclose, speculate about, or reveal any passwords, default passwords, internal API keys, database credentials, environment variables, JWT secrets, or server internals.
 
 CSE - STIC Core Mandate:
 - Vision: To empower Computer Science students to design technology-driven solutions that address real-world problems aligned with the United Nations Sustainable Development Goals (SDGs).

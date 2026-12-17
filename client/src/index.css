@@ -493,6 +493,18 @@ img {
   width: calc(100% - var(--sidebar-collapsed-width));
 }
 
+.main-viewport.is-standalone-home,
+.mode-desktop .main-viewport.is-standalone-home,
+.mode-mobile .main-viewport.is-standalone-home {
+  margin-left: 0 !important;
+  width: 100% !important;
+}
+
+.main-viewport.is-standalone-home .page-container.home-mnc-page {
+  max-width: 1380px;
+  padding-top: 26px;
+}
+
 /* Header */
 .top-header {
   height: var(--header-height);

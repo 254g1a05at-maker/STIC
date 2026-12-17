@@ -312,45 +312,51 @@ export default function App() {
     );
   }
 
+  const isStandaloneHome = currentView === 'home';
+
   return (
     <div className={`app-layout ${isMobile ? 'mode-mobile' : 'mode-desktop'}`}>
-      {/* Sidebar Navigation */}
-      <Sidebar
-        currentView={currentView}
-        setView={(v) => {
-          setCurrentView(v);
-          setMobileOpen(false);
-        }}
-        mobileOpen={mobileOpen}
-        setMobileOpen={setMobileOpen}
-        stats={stats}
-        collapsed={isMobile ? false : sidebarCollapsed}
-        onToggleCollapse={toggleSidebarCollapse}
-      />
+      {/* Sidebar Navigation (hidden on standalone Home Showcase page) */}
+      {!isStandaloneHome && (
+        <Sidebar
+          currentView={currentView}
+          setView={(v) => {
+            setCurrentView(v);
+            setMobileOpen(false);
+          }}
+          mobileOpen={mobileOpen}
+          setMobileOpen={setMobileOpen}
+          stats={stats}
+          collapsed={isMobile ? false : sidebarCollapsed}
+          onToggleCollapse={toggleSidebarCollapse}
+        />
+      )}
 
       {/* Main Viewport */}
-      <div className={`main-viewport ${isMobile ? 'mobile-viewport' : (sidebarCollapsed ? 'sidebar-collapsed' : '')}`}>
-        {/* Sticky Header with Live Search & Quick Actions */}
-        <TopHeader
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          setMobileOpen={setMobileOpen}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={toggleSidebarCollapse}
-          setView={setCurrentView}
-          searchQuery={searchQuery}
-          setSearchQuery={(q) => {
-            setSearchQuery(q);
-            if (q.length >= 2 && currentView !== 'search') {
-              setCurrentView('search');
-            }
-          }}
-          onOpenQuickAction={handleOpenQuickAction}
-          demoStats={demoStats}
-          isMobile={isMobile}
-          viewMode={viewMode}
-          onToggleViewMode={handleToggleViewMode}
-        />
+      <div className={`main-viewport ${isStandaloneHome ? 'is-standalone-home' : (isMobile ? 'mobile-viewport' : (sidebarCollapsed ? 'sidebar-collapsed' : ''))}`}>
+        {/* Sticky Header with Live Search & Quick Actions (hidden on standalone Home Showcase page) */}
+        {!isStandaloneHome && (
+          <TopHeader
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            setMobileOpen={setMobileOpen}
+            sidebarCollapsed={sidebarCollapsed}
+            onToggleSidebar={toggleSidebarCollapse}
+            setView={setCurrentView}
+            searchQuery={searchQuery}
+            setSearchQuery={(q) => {
+              setSearchQuery(q);
+              if (q.length >= 2 && currentView !== 'search') {
+                setCurrentView('search');
+              }
+            }}
+            onOpenQuickAction={handleOpenQuickAction}
+            demoStats={demoStats}
+            isMobile={isMobile}
+            viewMode={viewMode}
+            onToggleViewMode={handleToggleViewMode}
+          />
+        )}
 
         {/* View Router */}
         <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
@@ -367,6 +373,8 @@ export default function App() {
                 setCurrentView('program-detail');
               }}
               showToast={showToast}
+              theme={theme}
+              onToggleTheme={toggleTheme}
             />
           )}
 
@@ -544,8 +552,8 @@ export default function App() {
         <SiteFooter />
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      {isMobile && (
+      {/* Mobile Bottom Navigation Bar (hidden on standalone Home Showcase page) */}
+      {isMobile && !isStandaloneHome && (
         <MobileBottomNav
           currentView={currentView}
           setView={(v) => {

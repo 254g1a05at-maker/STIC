@@ -4,6 +4,7 @@ import { api } from '../api';
 
 const VIEW_LABELS = {
   login: 'Member Login Page',
+  home: 'CSE – STIC MNC Home Showcase',
   dashboard: 'Executive Dashboard',
   members: 'Club Members & Core Team',
   departments: 'Departments & Wings',

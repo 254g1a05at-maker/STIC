@@ -2379,6 +2379,35 @@ export const api = {
     request('/settings/video-dp', {
       method: 'DELETE'
     }),
+  getHomeShowcase: () => request('/settings/home-showcase'),
+  setHomePicture: (formData) =>
+    request('/settings/home-picture', {
+      method: 'POST',
+      body: formData
+    }),
+  deleteHomePicture: () =>
+    request('/settings/home-picture', {
+      method: 'DELETE'
+    }),
+  addHomeGalleryPicture: (formData) =>
+    request('/settings/home-gallery', {
+      method: 'POST',
+      body: formData
+    }),
+  replaceHomeGalleryPicture: (itemId, formData) =>
+    request(`/settings/home-gallery/${itemId}`, {
+      method: 'PUT',
+      body: formData
+    }),
+  deleteHomeGalleryPicture: (itemId) =>
+    request(`/settings/home-gallery/${itemId}`, {
+      method: 'DELETE'
+    }),
+  updateHomeShowcaseContent: (payload) =>
+    request('/settings/home-content', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
   clearDemoData: () =>
     request('/settings/clear-demo-data', {
       method: 'POST'

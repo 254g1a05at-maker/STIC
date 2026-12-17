@@ -12,6 +12,7 @@ import LoginView from './views/LoginView';
 
 const ClubAnimationStudio = lazy(() => import('./components/ClubAnimationStudio'));
 const HodWelcomeTransition = lazy(() => import('./components/HodWelcomeTransition'));
+const HomeView = lazy(() => import('./views/HomeView'));
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const MembersView = lazy(() => import('./views/MembersView'));
 const DepartmentsView = lazy(() => import('./views/DepartmentsView'));
@@ -92,7 +93,7 @@ export default function App() {
     }
     return null;
   });
-  const [currentView, setCurrentView] = useState('dashboard');
+  const [currentView, setCurrentView] = useState('home');
   const [selectedProgramId, setSelectedProgramId] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -292,6 +293,7 @@ export default function App() {
           isMobile={isMobile}
           onLoginSuccess={(u) => {
             setCurrentUser(u);
+            setCurrentView('home');
             if (u.role === 'HOD' || u.username === 'HOD') {
               setShowHodWelcome(true);
             } else {
@@ -354,6 +356,20 @@ export default function App() {
         <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
           <ErrorBoundary currentView={currentView}>
           <Suspense fallback={<ViewLoadingFallback />}>
+          {currentView === 'home' && (
+            <HomeView
+              stats={stats}
+              allPrograms={allPrograms}
+              allMembers={allMembers}
+              setView={setCurrentView}
+              setSelectedProgramId={(id) => {
+                setSelectedProgramId(id);
+                setCurrentView('program-detail');
+              }}
+              showToast={showToast}
+            />
+          )}
+
           {currentView === 'dashboard' && (
             <DashboardView
               stats={stats}

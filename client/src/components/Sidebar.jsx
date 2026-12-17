@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  Home,
   LayoutDashboard,
   Users,
   Building2,
@@ -46,6 +47,7 @@ export default function Sidebar({ currentView, setView, mobileOpen, setMobileOpe
       title: 'Core Management',
       isCollapsible: true,
       items: [
+        { id: 'home', label: 'Home Showcase', icon: Home },
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'members', label: 'Club Members', icon: Users, badge: stats?.summary?.totalMembers },
         { id: 'departments', label: 'Departments & Teams', icon: Building2, badge: stats?.summary?.totalDepartments || stats?.departments?.length || 6 },

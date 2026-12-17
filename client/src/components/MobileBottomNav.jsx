@@ -1,11 +1,10 @@
 import React from 'react';
 import {
+  Home,
   LayoutDashboard,
   Users,
   CalendarDays,
-  FolderOpen,
-  Menu,
-  Sparkles
+  Menu
 } from 'lucide-react';
 
 /**
@@ -21,8 +20,13 @@ export default function MobileBottomNav({
 }) {
   const tabs = [
     {
-      id: 'dashboard',
+      id: 'home',
       label: 'Home',
+      icon: Home
+    },
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
       icon: LayoutDashboard
     },
     {
@@ -36,12 +40,6 @@ export default function MobileBottomNav({
       label: 'Programs',
       icon: CalendarDays,
       badge: stats?.summary?.totalPrograms
-    },
-    {
-      id: 'documents',
-      label: 'Docs & Media',
-      icon: FolderOpen,
-      match: ['documents', 'photos', 'videos']
     },
     {
       id: 'menu',

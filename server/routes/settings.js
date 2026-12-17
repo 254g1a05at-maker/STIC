@@ -365,4 +365,384 @@ router.get('/backup', requireAuth, checkPermission('manage_system_security'), as
   }
 });
 
+// ============================================================
+// HOME PAGE SHOWCASE: PICTURES, ACHIEVEMENTS, ACTION PLAN, OUTCOMES & YEARLY TIMETABLE
+// ============================================================
+
+const DEFAULT_HOME_SHOWCASE = {
+  achievements: [
+    {
+      id: 'ach-1',
+      metric: 'UN SDG Aligned',
+      title: 'Sustainable Campus Tech Leadership',
+      subtitle: 'SDG 4, 9, 11 & 13 Integration',
+      description: 'Positioned CSE–STIC at SRIT as an active hub connecting student software engineering, AI, and IoT prototypes directly to measurable United Nations Sustainable Development Goals.'
+    },
+    {
+      id: 'ach-2',
+      metric: '6 Technical Wings',
+      title: 'Cross-Functional Innovation Structure',
+      subtitle: 'Specialized Core Committees',
+      description: 'Operating synchronized student leadership across Technical, Project & Innovation, Content & Documentation, Social Media, Event Management, and Finance wings.'
+    },
+    {
+      id: 'ach-3',
+      metric: 'AI-First Portal',
+      title: 'Enterprise STIC–AI Ecosystem',
+      subtitle: 'Automated Evaluation & Documentation',
+      description: 'Deployed integrated STIC-AI event alignment auditing and intelligent documentation workflows for faculty oversight, program tracking, and transparent archives.'
+    },
+    {
+      id: 'ach-4',
+      metric: '100% Open Track',
+      title: 'Student Hackathons & Ideathons',
+      subtitle: 'Industry & Community Impact',
+      description: 'Organized flagship technical workshops, smart-campus hackathons, coding sprints, and peer mentorship tracks empowering CSE students to build deployable solutions.'
+    }
+  ],
+  action_plan: [
+    {
+      id: 'ap-1',
+      phase: 'PHASE 01',
+      timeline: 'Q1 · Foundation & Discovery',
+      title: 'Ideation & SDG Problem Discovery',
+      wing: 'Technical & Innovation Wings',
+      status: 'Active',
+      items: [
+        'Identify real-world campus, community, and industry sustainability challenges.',
+        'Form student problem-solving squads mentored by CSE faculty coordinators.',
+        'Audit event & project ideas through STIC-AI Vision Alignment scoring.'
+      ]
+    },
+    {
+      id: 'ap-2',
+      phase: 'PHASE 02',
+      timeline: 'Q2 · Build & Prototype',
+      title: 'AI, IoT & Software Engineering Sprints',
+      wing: 'Technical & Project Leads',
+      status: 'Active',
+      items: [
+        'Conduct hands-on coding bootcamps, AI/ML labs, and hardware-IoT prototyping.',
+        'Build full-stack open-source MVPs targeting real-time social & energy impact.',
+        'Host mid-semester technical reviews with faculty & external mentors.'
+      ]
+    },
+    {
+      id: 'ap-3',
+      phase: 'PHASE 03',
+      timeline: 'Q3 · Showcase & Scale',
+      title: 'Flagship Hackathons & Campus Deployment',
+      wing: 'Event Management & Media',
+      status: 'Scheduled',
+      items: [
+        'Launch annual SRIT CSE–STIC Flagship Innovation Summit & EcoTech Hackathon.',
+        'Publish complete visual archives, event outcomes, and STIC-AI reports.',
+        'Expand corporate sponsorship partnerships & inter-college collaboration.'
+      ]
+    },
+    {
+      id: 'ap-4',
+      phase: 'PHASE 04',
+      timeline: 'Q4 · Research & Continuity',
+      title: 'Research Papers, Patents & Incubation',
+      wing: 'Executive Council & HOD',
+      status: 'Planned',
+      items: [
+        'Convert top student prototypes into research publications & patent filings.',
+        'Deliver annual department outcome dossier & transparent treasury audit.',
+        'Onboard incoming student leadership batch for continuous yearly execution.'
+      ]
+    }
+  ],
+  outcomes: [
+    {
+      id: 'out-1',
+      label: 'Socially Responsible Computing',
+      score: 94,
+      kpi: 'SDG 4 · SDG 9 · SDG 13',
+      detail: 'Students consistently engineer software and hardware solutions grounded in ethical computing and environmental impact.'
+    },
+    {
+      id: 'out-2',
+      label: 'Applied AI, Data & IoT Readiness',
+      score: 91,
+      kpi: 'Hands-On Labs & MVPs',
+      detail: 'Practical exposure across full-stack engineering, AI workflows, cloud deployment, and real-world problem solving.'
+    },
+    {
+      id: 'out-3',
+      label: 'Innovation, Research & Startups',
+      score: 88,
+      kpi: 'Prototypes & Paper Tracks',
+      detail: 'Structured mentoring pipeline converting classroom concepts into hackathon winners, papers, and campus tools.'
+    },
+    {
+      id: 'out-4',
+      label: 'Governance, Docs & Transparency',
+      score: 97,
+      kpi: 'Digital Archive & Audit',
+      detail: 'Every event, budget rupee, coordinator record, photo, and video is permanently preserved and review-ready for HOD & NAAC.'
+    }
+  ],
+  yearly_timetable: [
+    { id: 'tt-jan', month: 1, date_label: 'Week 3 · Jan', title: 'STIC Annual Kickoff & Member Onboarding Drive', wing: 'Executive Council', category: 'Orientation', status: 'Completed' },
+    { id: 'tt-feb', month: 2, date_label: 'Week 2 · Feb', title: 'AI & Sustainable Engineering Bootcamp', wing: 'Technical Wing', category: 'Workshop', status: 'Completed' },
+    { id: 'tt-mar', month: 3, date_label: 'Week 4 · Mar', title: 'Green Campus IoT Ideathon & Problem Pitch', wing: 'Project & Innovation', category: 'Ideathon', status: 'Completed' },
+    { id: 'tt-apr', month: 4, date_label: 'Week 2 · Apr', title: 'Open-Source Sprint & GitHub Portfolio Lab', wing: 'Technical Wing', category: 'Coding Lab', status: 'Scheduled' },
+    { id: 'tt-may', month: 5, date_label: 'Week 1 · May', title: 'Summer Project Incubation & Research Clinic', wing: 'Project & Innovation', category: 'Research', status: 'Planned' },
+    { id: 'tt-jun', month: 6, date_label: 'Week 3 · Jun', title: 'World Environment Tech Challenge (Virtual)', wing: 'Social Media & Outreach', category: 'Challenge', status: 'Planned' },
+    { id: 'tt-jul', month: 7, date_label: 'Week 4 · Jul', title: 'Freshman Tech Orientation & Club Expo', wing: 'Event Management', category: 'Orientation', status: 'Planned' },
+    { id: 'tt-aug', month: 8, date_label: 'Week 3 · Aug', title: 'Full-Stack Cloud & Generative AI Workshop', wing: 'Technical Wing', category: 'Workshop', status: 'Planned' },
+    { id: 'tt-sep', month: 9, date_label: 'Week 2 · Sep', title: 'SRIT EcoTech 24-Hr National Hackathon', wing: 'All Wings', category: 'Hackathon', status: 'Planned' },
+    { id: 'tt-oct', month: 10, date_label: 'Week 3 · Oct', title: 'Industry Expert Talk & Patent Filing Seminar', wing: 'Project & Innovation', category: 'Seminar', status: 'Planned' },
+    { id: 'tt-nov', month: 11, date_label: 'Week 2 · Nov', title: 'Student Prototype Expo & Department Demo Day', wing: 'All Wings', category: 'Showcase', status: 'Planned' },
+    { id: 'tt-dec', month: 12, date_label: 'Week 2 · Dec', title: 'Annual STIC Impact Review, NAAC Archive & Awards', wing: 'HOD & Executive Council', category: 'Annual Review', status: 'Planned' }
+  ]
+};
+
+async function getSettingValue(key) {
+  try {
+    const row = await db.prepare('SELECT value FROM club_settings WHERE key = ?').get(key);
+    return row ? row.value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function upsertSettingValue(key, value) {
+  await db.prepare(`
+    INSERT INTO club_settings (key, value, updated_at)
+    VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+  `).run(key, value);
+}
+
+function safeParseJson(raw, fallback) {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// GET /api/settings/home-showcase
+router.get('/home-showcase', requireAuth, async (req, res) => {
+  try {
+    const [heroPic, galleryRaw, contentRaw] = await Promise.all([
+      getSettingValue('home_hero_picture_url'),
+      getSettingValue('home_gallery_items'),
+      getSettingValue('home_showcase_content')
+    ]);
+
+    const parsedGallery = safeParseJson(galleryRaw, []);
+    const parsedContent = safeParseJson(contentRaw, {});
+
+    return res.json({
+      success: true,
+      data: {
+        home_hero_picture: heroPic || null,
+        home_gallery: Array.isArray(parsedGallery) ? parsedGallery : [],
+        achievements: Array.isArray(parsedContent.achievements) ? parsedContent.achievements : DEFAULT_HOME_SHOWCASE.achievements,
+        action_plan: Array.isArray(parsedContent.action_plan) ? parsedContent.action_plan : DEFAULT_HOME_SHOWCASE.action_plan,
+        outcomes: Array.isArray(parsedContent.outcomes) ? parsedContent.outcomes : DEFAULT_HOME_SHOWCASE.outcomes,
+        yearly_timetable: Array.isArray(parsedContent.yearly_timetable) ? parsedContent.yearly_timetable : DEFAULT_HOME_SHOWCASE.yearly_timetable
+      }
+    });
+  } catch (err) {
+    console.error('[HOME SHOWCASE GET ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to load home showcase.' });
+  }
+});
+
+// POST /api/settings/home-picture (Post or replace main Home Page Spotlight Picture)
+router.post('/home-picture', requireAuth, upload.single('picture'), async (req, res) => {
+  try {
+    let picUrl = req.body?.picture_url || null;
+    if (req.file) {
+      picUrl = await saveUploadedFile(req.file, 'photos');
+    }
+    if (!picUrl) {
+      return res.status(400).json({ success: false, message: 'Please upload a picture file.' });
+    }
+
+    await upsertSettingValue('home_hero_picture_url', picUrl);
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Updated',
+      change: 'Posted / replaced Home Page spotlight picture',
+      new_value: { home_hero_picture: picUrl }
+    });
+
+    return res.json({ success: true, message: 'Home spotlight picture saved.', home_hero_picture: picUrl });
+  } catch (err) {
+    console.error('[HOME PICTURE POST ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to save Home spotlight picture.' });
+  }
+});
+
+// DELETE /api/settings/home-picture
+router.delete('/home-picture', requireAuth, async (req, res) => {
+  try {
+    const oldUrl = await getSettingValue('home_hero_picture_url');
+    if (oldUrl) {
+      const { removeStoredFile } = require('../upload');
+      await removeStoredFile(oldUrl);
+    }
+    await db.prepare("DELETE FROM club_settings WHERE key = 'home_hero_picture_url'").run();
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Deleted',
+      change: 'Deleted Home Page spotlight picture'
+    });
+
+    return res.json({ success: true, message: 'Home spotlight picture deleted.' });
+  } catch (err) {
+    console.error('[HOME PICTURE DELETE ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete Home spotlight picture.' });
+  }
+});
+
+// POST /api/settings/home-gallery (Post a new picture to Home Page Gallery)
+router.post('/home-gallery', requireAuth, upload.single('picture'), async (req, res) => {
+  try {
+    let url = req.body?.picture_url || null;
+    if (req.file) {
+      url = await saveUploadedFile(req.file, 'photos');
+    }
+    if (!url) {
+      return res.status(400).json({ success: false, message: 'Please select a picture to post.' });
+    }
+
+    const existing = safeParseJson(await getSettingValue('home_gallery_items'), []);
+    const list = Array.isArray(existing) ? existing : [];
+
+    const newItem = {
+      id: `hg-${Date.now()}-${Math.round(Math.random() * 1e4)}`,
+      url,
+      title: (req.body?.title || '').trim() || 'CSE–STIC Spotlight Moment',
+      caption: (req.body?.caption || '').trim() || 'SRIT Innovation & Sustainability Showcase',
+      tag: (req.body?.tag || '').trim() || 'Featured',
+      created_at: new Date().toISOString()
+    };
+
+    const updated = [newItem, ...list];
+    await upsertSettingValue('home_gallery_items', JSON.stringify(updated));
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Created',
+      change: `Posted picture "${newItem.title}" on Home page`
+    });
+
+    return res.status(201).json({ success: true, message: 'Picture posted to Home Showcase.', data: newItem, gallery: updated });
+  } catch (err) {
+    console.error('[HOME GALLERY POST ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to post picture.' });
+  }
+});
+
+// PUT /api/settings/home-gallery/:itemId (Replace picture and/or update caption)
+router.put('/home-gallery/:itemId', requireAuth, upload.single('picture'), async (req, res) => {
+  try {
+    const { itemId } = req.params;
+    const existing = safeParseJson(await getSettingValue('home_gallery_items'), []);
+    const list = Array.isArray(existing) ? existing : [];
+    const idx = list.findIndex((item) => item.id === itemId);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, message: 'Picture not found.' });
+    }
+
+    let nextUrl = list[idx].url;
+    if (req.file) {
+      const uploadedUrl = await saveUploadedFile(req.file, 'photos');
+      const { removeStoredFile } = require('../upload');
+      await removeStoredFile(list[idx].url);
+      nextUrl = uploadedUrl;
+    }
+
+    list[idx] = {
+      ...list[idx],
+      url: nextUrl,
+      title: req.body?.title !== undefined ? req.body.title.trim() || list[idx].title : list[idx].title,
+      caption: req.body?.caption !== undefined ? req.body.caption.trim() : list[idx].caption,
+      tag: req.body?.tag !== undefined ? req.body.tag.trim() || list[idx].tag : list[idx].tag,
+      updated_at: new Date().toISOString()
+    };
+
+    await upsertSettingValue('home_gallery_items', JSON.stringify(list));
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Updated',
+      change: `Replaced / updated Home picture "${list[idx].title}"`
+    });
+
+    return res.json({ success: true, message: 'Picture replaced successfully.', data: list[idx], gallery: list });
+  } catch (err) {
+    console.error('[HOME GALLERY PUT ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to replace picture.' });
+  }
+});
+
+// DELETE /api/settings/home-gallery/:itemId
+router.delete('/home-gallery/:itemId', requireAuth, async (req, res) => {
+  try {
+    const { itemId } = req.params;
+    const existing = safeParseJson(await getSettingValue('home_gallery_items'), []);
+    const list = Array.isArray(existing) ? existing : [];
+    const target = list.find((item) => item.id === itemId);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Picture not found.' });
+    }
+
+    const { removeStoredFile } = require('../upload');
+    await removeStoredFile(target.url);
+
+    const updated = list.filter((item) => item.id !== itemId);
+    await upsertSettingValue('home_gallery_items', JSON.stringify(updated));
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Deleted',
+      change: `Deleted Home picture "${target.title}"`
+    });
+
+    return res.json({ success: true, message: 'Picture deleted successfully.', gallery: updated });
+  } catch (err) {
+    console.error('[HOME GALLERY DELETE ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete picture.' });
+  }
+});
+
+// PUT /api/settings/home-content (Save edited achievements, action plan, outcomes, yearly timetable)
+router.put('/home-content', requireAuth, async (req, res) => {
+  try {
+    const currentRaw = safeParseJson(await getSettingValue('home_showcase_content'), {});
+    const payload = req.body || {};
+
+    const nextContent = {
+      achievements: Array.isArray(payload.achievements) ? payload.achievements : (currentRaw.achievements || DEFAULT_HOME_SHOWCASE.achievements),
+      action_plan: Array.isArray(payload.action_plan) ? payload.action_plan : (currentRaw.action_plan || DEFAULT_HOME_SHOWCASE.action_plan),
+      outcomes: Array.isArray(payload.outcomes) ? payload.outcomes : (currentRaw.outcomes || DEFAULT_HOME_SHOWCASE.outcomes),
+      yearly_timetable: Array.isArray(payload.yearly_timetable) ? payload.yearly_timetable : (currentRaw.yearly_timetable || DEFAULT_HOME_SHOWCASE.yearly_timetable)
+    };
+
+    await upsertSettingValue('home_showcase_content', JSON.stringify(nextContent));
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Updated',
+      change: 'Updated Home page achievements, action plan, outcomes & yearly timetable'
+    });
+
+    return res.json({ success: true, message: 'Home showcase content saved.', data: nextContent });
+  } catch (err) {
+    console.error('[HOME CONTENT PUT ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to save home showcase content.' });
+  }
+});
+
 module.exports = router;

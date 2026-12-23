@@ -1,9 +1,24 @@
 export const DEFAULT_STIC_OUTCOMES = [
-  'Explore high-performance computing (HPC), AI, cybersecurity and embedded systems through hands-on STIC workshops.',
-  'Apply classroom concepts in labs and industry-led projects to build sustainable solutions, such as sensors that track water use on campus.',
-  'Analyse technical problems in teams, test solutions and communicate results through project reports and presentations.',
-  'Connect with industry experts, researchers, trainers and fellow students to find mentors and partners for future projects.'
+  'Student projects aligned with global impact',
+  'Improved research output and innovation',
+  'Strong industry–academia collaboration',
+  'Contribution to NAAC / NBA / NIRF / AQAR metrics'
 ];
+
+export const OUTCOME_HIGHLIGHT_PHRASES = [
+  'global impact',
+  'research output and innovation',
+  'industry–academia collaboration',
+  'industry-academia collaboration',
+  'NAAC / NBA / NIRF / AQAR metrics'
+];
+
+export function createDefaultEventPictures() {
+  return [
+    { id: 'fig-1-1', label: 'Fig 1.1', imageDataUrl: '', name: '' },
+    { id: 'fig-1-2', label: 'Fig 1.2', imageDataUrl: '', name: '' }
+  ];
+}
 
 export function createDefaultEventReportData() {
   return {
@@ -17,10 +32,34 @@ export function createDefaultEventReportData() {
     briefReportHtml: '',
     outcomes: [...DEFAULT_STIC_OUTCOMES],
     permissionLetterHtml: '',
+    eventFlyerHtml: '',
+    eventPictures: createDefaultEventPictures(),
     feedbackFormHtml: '',
     coordinatorSignature: 'Event Coordinator',
     hodSignature: 'Head of the Department'
   };
+}
+
+/**
+ * Safely merge legacy 4-page drafts or partial AI/JSON payloads into the 6-page template model.
+ */
+export function normalizeEventReportData(raw = {}) {
+  const base = createDefaultEventReportData();
+  const merged = { ...base, ...(raw || {}) };
+  if (!Array.isArray(merged.outcomes) || merged.outcomes.length === 0) {
+    merged.outcomes = [...DEFAULT_STIC_OUTCOMES];
+  }
+  if (!Array.isArray(merged.eventPictures) || merged.eventPictures.length === 0) {
+    merged.eventPictures = createDefaultEventPictures();
+  } else {
+    merged.eventPictures = merged.eventPictures.map((pic, idx) => ({
+      id: pic?.id || `fig-1-${idx + 1}`,
+      label: typeof pic?.label === 'string' && pic.label.trim() ? pic.label : `Fig 1.${idx + 1}`,
+      imageDataUrl: pic?.imageDataUrl || '',
+      name: pic?.name || ''
+    }));
+  }
+  return merged;
 }
 
 /**

@@ -1682,7 +1682,7 @@ router.post(
       });
 
       const systemPrompt = `You are "Stic AI", the official CSE-STIC Event Report assistant at SRIT (Srinivasa Ramanujan Institute of Technology).
-Populate the 4-page STIC Event Report Template using ONLY the user's rough notes, attached images, and any already-entered manual fields.
+Populate the 6-page STIC Event Report Template using ONLY the user's rough notes, attached images, and any already-entered manual fields.
 
 STRICT PRESERVATION & NON-FABRICATION RULES:
 1. NEVER invent missing dates, coordinator names, participant counts, target audiences, professional bodies, or facts not present in the user's notes or existing manual fields. Leave unknown fields empty string "" or preserve existingData verbatim.
@@ -1819,7 +1819,7 @@ router.post('/export-event-report', requireAuth, async (req, res) => {
     logActivity(req, {
       department: 'Content & Documentation',
       action: 'Generated',
-      change: `Exported 4-Page Event Report "${mergedData.title || 'STIC Event Report'}" (${cleanFormat.toUpperCase()})`
+      change: `Exported 6-Page Event Report "${mergedData.title || 'STIC Event Report'}" (${cleanFormat.toUpperCase()})`
     });
 
     return res.json({

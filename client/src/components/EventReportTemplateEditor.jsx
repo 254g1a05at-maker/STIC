@@ -38,7 +38,9 @@ import { api } from '../api';
 import RichA4EditorBlock from './RichA4EditorBlock';
 import OutcomeMappingTable from './OutcomeMappingTable';
 import {
+  OUTCOME_HIGHLIGHT_PHRASES,
   createDefaultEventReportData,
+  normalizeEventReportData,
   normalizeImageFileToDataUrl
 } from '../utils/eventReportTemplateDefaults';
 import {
@@ -49,24 +51,33 @@ import {
 
 const ZOOM_STEPS = [0.55, 0.7, 0.85, 1.0, 1.15, 1.25];
 
+function renderOutcomeBoldReact(text) {
+  const str = String(text || '');
+  for (const phrase of OUTCOME_HIGHLIGHT_PHRASES) {
+    const idx = str.toLowerCase().indexOf(phrase.toLowerCase());
+    if (idx !== -1) {
+      return (
+        <>
+          {str.slice(0, idx)}
+          <strong>{str.slice(idx, idx + phrase.length)}</strong>
+          {str.slice(idx + phrase.length)}
+        </>
+      );
+    }
+  }
+  return str;
+}
+
 function SritMasterHeader() {
   return (
     <div className="a4-master-header">
-      <div className="a4-srit-box">
-        <div className="a4-srit-crest-col">
-          <div className="a4-srit-crest-img-wrap">
-            <img src="/srit_circle_wing_ref.png" alt="SRIT Crest" />
-          </div>
-          <div className="a4-srit-auto-strip">AUTONOMOUS</div>
-        </div>
-        <div className="a4-srit-text-col">
-          <div className="a4-srit-college-name">Srinivasa Ramanujan Institute of Technology</div>
-          <div className="a4-srit-sub-auto">AUTONOMOUS</div>
-          <div className="a4-srit-address">Rotarypuram Village, BK Samudram Mandal, Anantapur - 515701</div>
-          <div className="a4-srit-accredit">
-            Accredited by <span className="is-orange">NBA</span> &amp; <span className="is-orange">NAAC</span> with{' '}
-            <span className="is-orange">&ldquo;A&rdquo;</span> Grade, Affiliated to{' '}
-            <span className="is-orange">JNTUA</span>, Anantapuramu
+      <div className="a4-srit-masthead">
+        <img src="/srit_logo_exact_light.png" alt="SRIT Crest Logo" className="a4-srit-crest-logo" />
+        <div className="a4-srit-title-stack">
+          <div className="a4-srit-college-name">Srinivasa Ramanujan</div>
+          <div className="a4-srit-college-subname">Institute of Technology</div>
+          <div className="a4-srit-sub-auto">
+            AUTONOMOUS<span className="is-sep">|</span>NBA<span className="is-sep">|</span>NAAC &ldquo;A&rdquo; GRADE
           </div>
         </div>
       </div>
@@ -118,14 +129,19 @@ export default function EventReportTemplateEditor({
   const activeEditorRef = useRef(null);
   const cursorImgInputRef = useRef(null);
   const aiAssistImgInputRef = useRef(null);
+  const pictureSlotInputRef = useRef(null);
+  const activePictureSlotIdxRef = useRef(0);
   const workspaceRef = useRef(null);
   const pageRefs = {
     1: useRef(null),
     2: useRef(null),
     3: useRef(null),
-    4: useRef(null)
+    4: useRef(null),
+    5: useRef(null),
+    6: useRef(null)
   };
   const autoSaveTimerRef = useRef(null);
+  const [dragPictureIdx, setDragPictureIdx] = useState(null);
 
   const normalizedMapping = normalizeOutcomeMapping(outcomeMapping);
   const mappingSelectedCount = countSelectedMappings(normalizedMapping);
@@ -211,7 +227,7 @@ export default function EventReportTemplateEditor({
       setAutoSaveState('Auto-saved');
       await loadDrafts();
       if (!silent && showToast) {
-        showToast('success', 'Draft Saved', '4-page Event Report Template draft & Outcome Mapping saved.');
+        showToast('success', 'Draft Saved', '6-page Event Report Template draft & Outcome Mapping saved.');
       }
     } catch (err) {
       setAutoSaveState('Save error');
@@ -245,13 +261,14 @@ export default function EventReportTemplateEditor({
     if (typeof onOutcomeMappingChange === 'function') {
       onOutcomeMappingChange(createEmptyOutcomeMapping());
     }
-    if (showToast) showToast('info', 'Fresh Master Template', 'Reset all 4 pages and cleared Outcome Mapping.');
+    if (showToast) showToast('info', 'Fresh Master Template', 'Reset all 6 pages and cleared Outcome Mapping.');
   };
 
   const handleLoadDraft = (draft) => {
     if (!draft) return;
-    const base = createDefaultEventReportData();
-    const restored = draft.report_data ? { ...base, ...draft.report_data } : { ...base, title: draft.title || '' };
+    const restored = draft.report_data
+      ? normalizeEventReportData(draft.report_data)
+      : normalizeEventReportData({ title: draft.title || '' });
     setActiveDraftId(draft.id);
     setSelectedProgramId(draft.program_id ? String(draft.program_id) : '');
     setReportData(restored);
@@ -263,6 +280,69 @@ export default function EventReportTemplateEditor({
       onOutcomeMappingChange(normalizeOutcomeMapping(draft.outcome_mapping));
     }
     if (showToast) showToast('success', 'Draft Reopened', `Restored "${restored.title || draft.title}".`);
+  };
+
+  const handleSetPictureSlotFile = async (slotIndex, files) => {
+    const firstImg = Array.from(files || []).find((f) => {
+      const mime = (f.type || '').toLowerCase();
+      const ext = (f.name || '').split('.').pop().toLowerCase();
+      return /^image\/(png|jpe?g|webp|gif)$/i.test(mime) || ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+    });
+    if (!firstImg) return;
+    try {
+      const { dataUrl, name } = await normalizeImageFileToDataUrl(firstImg);
+      setReportData((prev) => {
+        const pics = Array.isArray(prev.eventPictures) ? [...prev.eventPictures] : [];
+        if (pics[slotIndex]) {
+          pics[slotIndex] = { ...pics[slotIndex], imageDataUrl: dataUrl, name };
+        }
+        return { ...prev, eventPictures: pics };
+      });
+      setDirty(true);
+      setAutoSaveState('Unsaved changes');
+    } catch (err) {
+      if (showToast) showToast('error', 'Picture Upload Failed', err.message);
+    }
+  };
+
+  const handleUpdatePictureCaption = (slotIndex, val) => {
+    setReportData((prev) => {
+      const pics = Array.isArray(prev.eventPictures) ? [...prev.eventPictures] : [];
+      if (pics[slotIndex]) {
+        pics[slotIndex] = { ...pics[slotIndex], label: val };
+      }
+      return { ...prev, eventPictures: pics };
+    });
+    setDirty(true);
+    setAutoSaveState('Unsaved changes');
+  };
+
+  const handleClearPictureSlot = (slotIndex) => {
+    setReportData((prev) => {
+      const pics = Array.isArray(prev.eventPictures) ? [...prev.eventPictures] : [];
+      if (pics[slotIndex]) {
+        pics[slotIndex] = { ...pics[slotIndex], imageDataUrl: '', name: '' };
+      }
+      return { ...prev, eventPictures: pics };
+    });
+    setDirty(true);
+    setAutoSaveState('Unsaved changes');
+  };
+
+  const handleAddExtraPictureSlot = () => {
+    setReportData((prev) => {
+      const pics = Array.isArray(prev.eventPictures) ? [...prev.eventPictures] : [];
+      const nextNum = pics.length + 1;
+      pics.push({
+        id: `fig-1-${nextNum}-${Date.now()}`,
+        label: `Fig 1.${nextNum}`,
+        imageDataUrl: '',
+        name: ''
+      });
+      return { ...prev, eventPictures: pics };
+    });
+    setDirty(true);
+    setAutoSaveState('Unsaved changes');
   };
 
   const handleDeleteDraft = async (id) => {
@@ -488,7 +568,7 @@ export default function EventReportTemplateEditor({
       setSavingToDocs(true);
       await api.saveGeneratedDocumentToProgram({
         title: reportData.title?.trim() || 'CSE-STIC Event Report',
-        description: `4-Page Event Report (${mappingSelectedCount} Outcome Mapping cells)`,
+        description: `6-Page Event Report (${mappingSelectedCount} Outcome Mapping cells)`,
         file_url: targetExport.download_url,
         file_name: targetExport.file_name,
         file_size: targetExport.file_size,
@@ -519,6 +599,16 @@ export default function EventReportTemplateEditor({
         style={{ display: 'none' }}
         onChange={(e) => {
           handleInsertImageAtCursor(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={pictureSlotInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          handleSetPictureSlotFile(activePictureSlotIdxRef.current, e.target.files);
           e.target.value = '';
         }}
       />
@@ -842,16 +932,18 @@ export default function EventReportTemplateEditor({
                   setPageViewMode((m) => (m === 'single' ? 'all' : 'single'));
                   if (workspaceRef.current) workspaceRef.current.scrollTop = 0;
                 }}
-                title="Switch between Viewing Single Page cleanly or All 4 Pages stacked"
+                title="Switch between Viewing Single Page cleanly or All 6 Pages stacked"
                 data-testid="toggle-single-page-btn"
               >
-                {pageViewMode === 'single' ? 'Single Page' : 'All 4 Pages'}
+                {pageViewMode === 'single' ? 'Single Page' : 'All 6 Pages'}
               </button>
               {[
                 { num: 1, label: 'P1 Report' },
                 { num: 2, label: 'P2 Outcomes' },
                 { num: 3, label: 'P3 Permission' },
-                { num: 4, label: 'P4 Feedback' }
+                { num: 4, label: 'P4 Flyer' },
+                { num: 5, label: 'P5 Pictures' },
+                { num: 6, label: 'P6 Feedback' }
               ].map((pg) => (
                 <button
                   key={pg.num}
@@ -1000,7 +1092,10 @@ export default function EventReportTemplateEditor({
               </div>
             </div>
 
-            <div className="a4-brief-heading">Brief Report on the Event</div>
+            <div className="a4-brief-heading-row">
+              <div className="a4-brief-heading">Brief Report on the Event</div>
+              <div className="a4-brief-rule" />
+            </div>
             <RichA4EditorBlock
               editorId="briefReport"
               html={reportData.briefReportHtml}
@@ -1071,16 +1166,147 @@ export default function EventReportTemplateEditor({
             />
           </section>
 
-          {/* ==================== PAGE 4: FEEDBACK FORM ==================== */}
+          {/* ==================== PAGE 4: EVENT FLYER ==================== */}
           <section
             ref={pageRefs[4]}
-            className={`a4-sheet a4-sheet-page4 ${pageViewMode === 'single' && activePageNav !== 4 ? 'is-hidden-page' : ''}`}
+            className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 4 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-4"
+          >
+            <SritMasterHeader />
+            <h2 className="a4-page-heading">Event Flyer</h2>
+
+            <RichA4EditorBlock
+              editorId="eventFlyer"
+              html={reportData.eventFlyerHtml}
+              syncVersion={syncVersion}
+              onChange={(html) => updateField('eventFlyerHtml', html)}
+              onActiveEditor={(refObj) => {
+                activeEditorRef.current = refObj;
+              }}
+              printableHeightPx={800}
+              placeholder="Click here to paste (Ctrl+V), drag & drop, or Insert Image for the official Event Flyer..."
+              onToast={showToast}
+            />
+          </section>
+
+          {/* ==================== PAGE 5: PICTURES OF EVENT (Fig 1.1 & Fig 1.2) ==================== */}
+          <section
+            ref={pageRefs[5]}
+            className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 5 ? 'is-hidden-page' : ''}`}
+            data-testid="a4-page-5"
+          >
+            <SritMasterHeader />
+            <h2 className="a4-page-heading">Pictures of Event</h2>
+
+            <div className="a4-pictures-stack">
+              {(reportData.eventPictures || []).map((pic, idx) => (
+                <div key={pic.id || `pic-slot-${idx}`} className="a4-picture-slot" data-testid={`tpl-picture-slot-${idx}`}>
+                  <div
+                    className={`a4-picture-frame ${dragPictureIdx === idx ? 'is-drag-over' : ''}`}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${pic.label || `Fig 1.${idx + 1}`} Upload Box`}
+                    onClick={() => {
+                      activePictureSlotIdxRef.current = idx;
+                      pictureSlotInputRef.current?.click();
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragPictureIdx(idx);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget)) {
+                        setDragPictureIdx(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragPictureIdx(null);
+                      if (e.dataTransfer?.files?.length) {
+                        handleSetPictureSlotFile(idx, e.dataTransfer.files);
+                      }
+                    }}
+                    onPaste={(e) => {
+                      const imgs = Array.from(e.clipboardData?.items || [])
+                        .filter((item) => item.kind === 'file' && /^image\//i.test(item.type))
+                        .map((item) => item.getAsFile())
+                        .filter(Boolean);
+                      if (imgs.length) {
+                        e.preventDefault();
+                        handleSetPictureSlotFile(idx, imgs);
+                      }
+                    }}
+                  >
+                    {pic.imageDataUrl ? (
+                      <>
+                        <img src={pic.imageDataUrl} alt={pic.label || `Fig 1.${idx + 1}`} />
+                        <div className="a4-picture-frame-actions no-print" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="a4-picture-action-btn"
+                            onClick={() => {
+                              activePictureSlotIdxRef.current = idx;
+                              pictureSlotInputRef.current?.click();
+                            }}
+                          >
+                            <ImagePlus size={12} />
+                            <span>Replace</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="a4-picture-action-btn is-danger"
+                            onClick={() => handleClearPictureSlot(idx)}
+                          >
+                            <Trash2 size={12} />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="a4-picture-empty-prompt">
+                        <ImagePlus size={26} color="#ea580c" />
+                        <strong>Click, Drop, or Paste (Ctrl+V) Picture</strong>
+                        <span>Preserves exact aspect ratio inside {pic.label || `Fig 1.${idx + 1}`} frame</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <input
+                    type="text"
+                    className="a4-picture-caption-input"
+                    data-testid={`tpl-picture-caption-${idx}`}
+                    value={pic.label}
+                    onChange={(e) => handleUpdatePictureCaption(idx, e.target.value)}
+                    placeholder={`Fig 1.${idx + 1}`}
+                    aria-label={`Picture ${idx + 1} Caption`}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="a4-pictures-extra-bar no-print">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={handleAddExtraPictureSlot}
+                data-testid="add-picture-slot-btn"
+              >
+                <Plus size={14} />
+                <span>Add Picture Box (Fig 1.{(reportData.eventPictures || []).length + 1})</span>
+              </button>
+            </div>
+          </section>
+
+          {/* ==================== PAGE 6: FEEDBACK FORM ==================== */}
+          <section
+            ref={pageRefs[6]}
+            className={`a4-sheet a4-sheet-page6 ${pageViewMode === 'single' && activePageNav !== 6 ? 'is-hidden-page' : ''}`}
+            data-testid="a4-page-6"
           >
             <SritMasterHeader />
             <h2 className="a4-page-heading">Feedback Form</h2>
 
-            <div className="a4-page4-body">
+            <div className="a4-page6-body">
               <RichA4EditorBlock
                 editorId="feedbackForm"
                 html={reportData.feedbackFormHtml}
@@ -1217,7 +1443,10 @@ export default function EventReportTemplateEditor({
                       <div className="a4-meta-static">{reportData.professionalBodies}</div>
                     </div>
                   </div>
-                  <div className="a4-brief-heading">Brief Report on the Event</div>
+                  <div className="a4-brief-heading-row">
+                    <div className="a4-brief-heading">Brief Report on the Event</div>
+                    <div className="a4-brief-rule" />
+                  </div>
                   <div className="a4-preview-rich" dangerouslySetInnerHTML={{ __html: reportData.briefReportHtml || '' }} />
                 </div>
 
@@ -1227,7 +1456,7 @@ export default function EventReportTemplateEditor({
                   <h2 className="a4-page-heading">CSE-STIC Outcomes</h2>
                   <ul className="a4-outcomes-list is-preview">
                     {(reportData.outcomes || []).map((o, i) => (
-                      <li key={`prev-o-${i}`} className="a4-outcome-li is-preview">{o}</li>
+                      <li key={`prev-o-${i}`} className="a4-outcome-li is-preview">{renderOutcomeBoldReact(o)}</li>
                     ))}
                   </ul>
                   <div className="a4-outcome-table-embed">
@@ -1243,10 +1472,35 @@ export default function EventReportTemplateEditor({
                 </div>
 
                 {/* Preview Page 4 */}
-                <div className="a4-sheet is-preview a4-sheet-page4">
+                <div className="a4-sheet is-preview">
+                  <SritMasterHeader />
+                  <h2 className="a4-page-heading">Event Flyer</h2>
+                  <div className="a4-preview-rich" dangerouslySetInnerHTML={{ __html: reportData.eventFlyerHtml || '' }} />
+                </div>
+
+                {/* Preview Page 5 */}
+                <div className="a4-sheet is-preview">
+                  <SritMasterHeader />
+                  <h2 className="a4-page-heading">Pictures of Event</h2>
+                  <div className="a4-pictures-stack">
+                    {(reportData.eventPictures || []).map((pic, idx) => (
+                      <div key={`prev-pic-${idx}`} className="a4-picture-slot">
+                        <div className="a4-picture-frame is-preview" style={{ cursor: 'default' }}>
+                          {pic.imageDataUrl ? (
+                            <img src={pic.imageDataUrl} alt={pic.label || `Fig 1.${idx + 1}`} />
+                          ) : null}
+                        </div>
+                        <div className="a4-picture-caption-static">{pic.label || `Fig 1.${idx + 1}`}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Preview Page 6 */}
+                <div className="a4-sheet is-preview a4-sheet-page6">
                   <SritMasterHeader />
                   <h2 className="a4-page-heading">Feedback Form</h2>
-                  <div className="a4-page4-body">
+                  <div className="a4-page6-body">
                     <div className="a4-preview-rich" dangerouslySetInnerHTML={{ __html: reportData.feedbackFormHtml || '' }} />
                   </div>
                   <div className="a4-signatures-footer">

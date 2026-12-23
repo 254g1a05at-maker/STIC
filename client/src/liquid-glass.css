@@ -2124,112 +2124,83 @@ html[data-template-expanded="true"] .main-content {
   position: relative;
 }
 
-/* Authentic SRIT Orange-Bordered Header (Matches Master PDF Page 1-4) */
+/* Authentic SRIT Borderless Masthead Header (Matches New 6-Page Master PDF) */
 .a4-master-header {
   width: 100%;
   margin-bottom: 18px;
   flex-shrink: 0;
 }
 
-.a4-srit-box {
-  display: grid;
-  grid-template-columns: 72px 1fr;
-  border: 1.8px solid #ea580c;
-  background: #ffffff;
-}
-
-.a4-srit-crest-col {
-  border-right: 1.6px solid #ea580c;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  background: #ffffff;
-}
-
-.a4-srit-crest-img-wrap {
-  padding: 4px 4px 2px;
+.a4-srit-masthead {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 1;
+  gap: 22px;
+  padding: 2px 10px 4px;
+  background: #ffffff;
 }
 
-.a4-srit-crest-img-wrap img {
-  width: 56px;
+.a4-srit-crest-logo {
+  width: 86px;
   height: auto;
   display: block;
   object-fit: contain;
+  flex-shrink: 0;
 }
 
-.a4-srit-auto-strip {
-  width: 100%;
-  background: #ea580c;
-  color: #ffffff;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 7.5px;
-  font-weight: 800;
-  text-align: center;
-  letter-spacing: 0.4px;
-  padding: 2px 0;
-}
-
-.a4-srit-text-col {
-  text-align: center;
-  padding: 4px 10px 5px;
+.a4-srit-title-stack {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  text-align: center;
+  line-height: 1.06;
 }
 
 .a4-srit-college-name {
-  font-size: 24px;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: 'Plus Jakarta Sans', Arial, Helvetica, sans-serif;
+  font-size: 27px;
+  font-weight: 800;
+  color: #f97316;
+  letter-spacing: -0.02em;
   line-height: 1.08;
 }
 
-.a4-srit-sub-auto {
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 9px;
+.a4-srit-college-subname {
+  font-family: 'Plus Jakarta Sans', Arial, Helvetica, sans-serif;
+  font-size: 25px;
   font-weight: 800;
   color: #0f172a;
-  letter-spacing: 0.6px;
-  margin-top: 1px;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  margin-bottom: 5px;
 }
 
-.a4-srit-address {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1e293b;
+.a4-srit-sub-auto {
+  font-family: 'Plus Jakarta Sans', Arial, Helvetica, sans-serif;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: 0.14em;
   margin-top: 2px;
 }
 
-.a4-srit-accredit {
-  margin-top: 3px;
-  padding-top: 3px;
-  border-top: 1px solid #64748b;
-  font-size: 11.2px;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.a4-srit-accredit .is-orange {
-  color: #ea580c;
+.a4-srit-sub-auto .is-sep {
+  color: #f97316;
+  margin: 0 5px;
 }
 
 .a4-club-subline {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 13.5px;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .a4-club-code {
-  color: #ea580c;
+  color: #9a3412;
 }
 
 .a4-club-pipe {
@@ -2242,7 +2213,7 @@ html[data-template-expanded="true"] .main-content {
 }
 
 .a4-header-rule {
-  margin-top: 7px;
+  margin-top: 8px;
   height: 1px;
   background: #64748b;
 }
@@ -2310,11 +2281,25 @@ html[data-template-expanded="true"] .main-content {
   background: rgba(255, 247, 237, 0.45);
 }
 
+.a4-brief-heading-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
 .a4-brief-heading {
   font-size: 15.5px;
   font-weight: 700;
   color: #0f172a;
-  margin-bottom: 10px;
+  white-space: nowrap;
+}
+
+.a4-brief-rule {
+  flex: 1;
+  height: 1px;
+  background: #64748b;
+  margin-bottom: 3px;
 }
 
 /* Editable Rich Areas inside White Sheets (Zero Flex Oscillation / Zero Flicker) */
@@ -2341,12 +2326,145 @@ html[data-template-expanded="true"] .main-content {
   white-space: normal;
 }
 
-[data-testid="a4-page-3"] .doc-rich-area {
+[data-testid="a4-page-3"] .doc-rich-area,
+[data-testid="a4-page-4"] .doc-rich-area {
   min-height: 760px;
 }
 
-[data-testid="a4-page-4"] .doc-rich-area {
+[data-testid="a4-page-6"] .doc-rich-area {
   min-height: 670px;
+}
+
+/* Page 5: Pictures of Event Rectangular Photo Boxes (Fig 1.1 & Fig 1.2) */
+.a4-pictures-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-top: 4px;
+}
+
+.a4-picture-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.a4-picture-frame {
+  width: 100%;
+  height: 332px;
+  border: 1px solid #94a3b8;
+  background: #ffffff;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 6px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.a4-picture-frame.is-drag-over {
+  border: 2px dashed #ea580c;
+  background: rgba(255, 247, 237, 0.72);
+}
+
+.a4-picture-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.a4-picture-empty-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #64748b;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.82rem;
+  text-align: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.a4-picture-empty-prompt strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.a4-picture-frame-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.84);
+  padding: 4px 8px;
+  border-radius: 8px;
+  z-index: 4;
+}
+
+.a4-picture-action-btn {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.a4-picture-action-btn:hover {
+  background: #ea580c;
+}
+
+.a4-picture-action-btn.is-danger:hover {
+  background: #dc2626;
+}
+
+.a4-picture-caption-input {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+  font-family: 'Times New Roman', Times, Georgia, serif;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  padding: 2px 8px;
+  width: 240px;
+  outline: none;
+}
+
+.a4-picture-caption-input:focus {
+  border-color: rgba(234, 88, 12, 0.45);
+  background: rgba(255, 247, 237, 0.45);
+}
+
+.a4-picture-caption-static {
+  text-align: center;
+  font-family: 'Times New Roman', Times, Georgia, serif;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.a4-pictures-extra-bar {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
 }
 
 .doc-rich-area:empty::before {
@@ -2544,12 +2662,14 @@ html[data-template-expanded="true"] .main-content {
   border-color: #334155 !important;
 }
 
-/* Page 4 Feedback & Bottom Signature Positions */
+/* Page 6 Feedback & Bottom Signature Positions */
+.a4-sheet-page6,
 .a4-sheet-page4 {
   display: flex;
   flex-direction: column;
 }
 
+.a4-page6-body,
 .a4-page4-body {
   display: block;
 }
@@ -2634,8 +2754,5 @@ html[data-template-expanded="true"] .main-content {
   }
   .a4-workspace-scroll {
     padding: 12px 8px 28px;
-  }
-  .a4-srit-college-name {
-    font-size: 18px;
   }
 }

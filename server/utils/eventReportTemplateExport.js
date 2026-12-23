@@ -316,175 +316,138 @@ function parseRichHtmlToBlocks(html) {
 }
 
 function getSritCrestBuffer() {
-  const crestPath = path.join(CLIENT_PUBLIC_DIR, 'srit_circle_wing_ref.png');
-  if (fs.existsSync(crestPath)) return fs.readFileSync(crestPath);
-  const altPath = path.join(CLIENT_PUBLIC_DIR, 'srit_logo_exact_light.png');
+  const exactPath = path.join(CLIENT_PUBLIC_DIR, 'srit_logo_exact_light.png');
+  if (fs.existsSync(exactPath)) return fs.readFileSync(exactPath);
+  const altPath = path.join(CLIENT_PUBLIC_DIR, 'srit_circle_wing_ref.png');
   if (fs.existsSync(altPath)) return fs.readFileSync(altPath);
   return null;
 }
 
+const OUTCOME_HIGHLIGHT_PHRASES = [
+  'global impact',
+  'research output and innovation',
+  'industry-academia collaboration',
+  'industry\u2013academia collaboration',
+  'NAAC / NBA / NIRF / AQAR metrics'
+];
+
+function splitOutcomeBoldRuns(text) {
+  const str = String(text || '');
+  for (const phrase of OUTCOME_HIGHLIGHT_PHRASES) {
+    const idx = str.toLowerCase().indexOf(phrase.toLowerCase());
+    if (idx !== -1) {
+      const runs = [];
+      if (idx > 0) runs.push({ text: str.slice(0, idx), bold: false, italic: false, underline: false, sizePt: 11.5 });
+      runs.push({ text: str.slice(idx, idx + phrase.length), bold: true, italic: false, underline: false, sizePt: 11.5 });
+      if (idx + phrase.length < str.length) {
+        runs.push({ text: str.slice(idx + phrase.length), bold: false, italic: false, underline: false, sizePt: 11.5 });
+      }
+      return runs;
+    }
+  }
+  return [{ text: str, bold: false, italic: false, underline: false, sizePt: 11.5 }];
+}
+
 /**
- * Draw the authentic SRIT Orange-Bordered Master Header on every PDF page
- * matching STIC_Event_Report_Template(1).pdf pixel layout.
+ * Draw the borderless SRIT Institutional Masthead on every PDF page
+ * matching the new 6-page master PDF template.
  */
-function drawPdfMasterHeader(page, { fonts, crestImage, pageWidth, pageHeight }) {
-  const left = 36;
-  const right = pageWidth - 36;
-  const boxW = right - left;
-  const boxTop = pageHeight - 28;
-  const boxH = 66;
-  const boxBottom = boxTop - boxH;
-  const dividerX = left + 56;
-  const orange = rgb(0.918, 0.345, 0.047); // #ea580c
+function drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pageHeight }) {
+  const left = 40;
+  const right = pageWidth - 40;
+  const topY = pageHeight - 26;
+  const orange = rgb(0.95, 0.42, 0.08); // #f26b14
+  const terracotta = rgb(0.62, 0.21, 0.07); // #9e3612
   const black = rgb(0.06, 0.09, 0.14);
-  const darkSlate = rgb(0.15, 0.2, 0.28);
-  const ruleColor = rgb(0.55, 0.6, 0.68);
+  const ruleColor = rgb(0.45, 0.5, 0.58);
+  const titleFont = sansFonts?.bold || fonts.bold;
 
-  // Outer white box + crisp orange border
-  page.drawRectangle({
-    x: left,
-    y: boxBottom,
-    width: boxW,
-    height: boxH,
-    color: rgb(1, 1, 1),
-    borderColor: orange,
-    borderWidth: 1.5
-  });
+  // Draw crest centered-left inside header block
+  const crestMaxW = 68;
+  const crestMaxH = 66;
+  let blockLeftX = left + 42;
 
-  // Vertical orange divider separating SRIT crest from college text
-  page.drawLine({
-    start: { x: dividerX, y: boxBottom },
-    end: { x: dividerX, y: boxTop },
-    thickness: 1.4,
-    color: orange
-  });
-
-  // Bottom orange "AUTONOMOUS" bar inside left compartment
-  const autoBarH = 11;
-  page.drawRectangle({
-    x: left,
-    y: boxBottom,
-    width: dividerX - left,
-    height: autoBarH,
-    color: orange
-  });
-  const autoLabel = 'AUTONOMOUS';
-  const autoW = fonts.bold.widthOfTextAtSize(autoLabel, 6.2);
-  page.drawText(autoLabel, {
-    x: left + (dividerX - left - autoW) / 2,
-    y: boxBottom + 3.2,
-    size: 6.2,
-    font: fonts.bold,
-    color: rgb(1, 1, 1)
-  });
-
-  // Crest emblem in left box above AUTONOMOUS bar
   if (crestImage) {
-    const availW = dividerX - left - 8;
-    const availH = boxH - autoBarH - 6;
     const dims = crestImage.scale(1);
-    const scale = Math.min(availW / dims.width, availH / dims.height);
+    const scale = Math.min(crestMaxW / dims.width, crestMaxH / dims.height);
     const dw = dims.width * scale;
     const dh = dims.height * scale;
     page.drawImage(crestImage, {
-      x: left + (dividerX - left - dw) / 2,
-      y: boxBottom + autoBarH + (boxH - autoBarH - dh) / 2,
+      x: left + 34,
+      y: topY - 4 - dh,
       width: dw,
       height: dh
     });
+    blockLeftX = left + 34 + dw + 18;
   }
 
-  // Right compartment: College Title + Subtitle + Accreditation line
-  const textAreaX = dividerX + 6;
-  const textAreaW = right - textAreaX - 6;
-  const centerX = textAreaX + textAreaW / 2;
+  const textAreaW = right - 26 - blockLeftX;
+  const centerX = blockLeftX + textAreaW / 2;
 
-  const titleTxt = 'Srinivasa Ramanujan Institute of Technology';
-  const titleSize = 18.2;
-  const titleW = fonts.bold.widthOfTextAtSize(titleTxt, titleSize);
-  page.drawText(titleTxt, {
-    x: centerX - titleW / 2,
-    y: boxTop - 20,
-    size: titleSize,
-    font: fonts.bold,
+  const line1 = 'Srinivasa Ramanujan';
+  const sz1 = 21.5;
+  const w1 = titleFont.widthOfTextAtSize(line1, sz1);
+  page.drawText(line1, {
+    x: centerX - w1 / 2,
+    y: topY - 21,
+    size: sz1,
+    font: titleFont,
+    color: orange
+  });
+
+  const line2 = 'Institute of Technology';
+  const sz2 = 19.5;
+  const w2 = titleFont.widthOfTextAtSize(line2, sz2);
+  page.drawText(line2, {
+    x: centerX - w2 / 2,
+    y: topY - 44,
+    size: sz2,
+    font: titleFont,
     color: black
   });
 
-  const subAuto = 'AUTONOMOUS';
-  const subAutoW = fonts.bold.widthOfTextAtSize(subAuto, 7.6);
-  page.drawText(subAuto, {
-    x: centerX - subAutoW / 2,
-    y: boxTop - 30,
-    size: 7.6,
-    font: fonts.bold,
-    color: black
-  });
-
-  const addr = 'Rotarypuram Village, BK Samudram Mandal, Anantapur - 515701';
-  const addrW = fonts.bold.widthOfTextAtSize(addr, 9.6);
-  page.drawText(addr, {
-    x: centerX - addrW / 2,
-    y: boxTop - 42,
-    size: 9.6,
-    font: fonts.bold,
-    color: darkSlate
-  });
-
-  // Accreditation rich orange/black segments centered
-  const accSegs = [
-    { text: 'Accredited by ', color: black },
-    { text: 'NBA', color: orange },
-    { text: ' & ', color: black },
-    { text: 'NAAC', color: orange },
-    { text: ' with ', color: black },
-    { text: '"A"', color: orange },
-    { text: ' Grade, Affiliated to ', color: black },
-    { text: 'JNTUA', color: orange },
-    { text: ', Anantapuramu', color: black }
+  const autoSegs = [
+    { text: 'AUTONOMOUS', color: black },
+    { text: '  |  ', color: orange },
+    { text: 'NBA', color: black },
+    { text: '  |  ', color: orange },
+    { text: 'NAAC "A" GRADE', color: black }
   ];
-  const accSize = 8.4;
-  const accTotalW = accSegs.reduce((s, seg) => s + fonts.bold.widthOfTextAtSize(seg.text, accSize), 0);
-  let ax = centerX - accTotalW / 2;
-  for (const seg of accSegs) {
+  const autoSz = 8.4;
+  const autoTotalW = autoSegs.reduce((s, seg) => s + titleFont.widthOfTextAtSize(seg.text, autoSz), 0);
+  let ax = centerX - autoTotalW / 2;
+  for (const seg of autoSegs) {
     page.drawText(seg.text, {
       x: ax,
-      y: boxBottom + 8,
-      size: accSize,
-      font: fonts.bold,
+      y: topY - 61,
+      size: autoSz,
+      font: titleFont,
       color: seg.color
     });
-    ax += fonts.bold.widthOfTextAtSize(seg.text, accSize);
+    ax += titleFont.widthOfTextAtSize(seg.text, autoSz);
   }
-
-  // Thin top rule inside accreditation line (matching master template border line)
-  page.drawLine({
-    start: { x: dividerX + 4, y: boxBottom + 19 },
-    end: { x: right - 4, y: boxBottom + 19 },
-    thickness: 0.6,
-    color: rgb(0.45, 0.5, 0.58)
-  });
 
   // Sub-header line: CSE-STIC | Sustainable Technology & Innovation Club
   const subParts = [
-    { text: 'CSE-STIC', color: orange, font: fonts.bold },
-    { text: '  |  ', color: ruleColor, font: fonts.regular },
+    { text: 'CSE-STIC', color: terracotta, font: fonts.bold },
+    { text: '   |   ', color: ruleColor, font: fonts.regular },
     { text: 'Sustainable Technology & Innovation Club', color: black, font: fonts.bold }
   ];
-  const subSize = 10.6;
+  const subSize = 11.2;
   const subW = subParts.reduce((s, p) => s + p.font.widthOfTextAtSize(p.text, subSize), 0);
   let sx = pageWidth / 2 - subW / 2;
-  const subY = boxBottom - 18;
+  const subY = topY - 82;
   for (const p of subParts) {
     page.drawText(p.text, { x: sx, y: subY, size: subSize, font: p.font, color: p.color });
     sx += p.font.widthOfTextAtSize(p.text, subSize);
   }
 
-  // Full-width subtle grey horizontal separator below sub-header
+  // Clean horizontal separator across printable width
   const sepY = subY - 8;
   page.drawLine({
     start: { x: left, y: sepY },
     end: { x: right, y: sepY },
-    thickness: 0.8,
+    thickness: 0.75,
     color: ruleColor
   });
 
@@ -496,14 +459,14 @@ function drawPdfMasterHeader(page, { fonts, crestImage, pageWidth, pageHeight })
  * with automatic A4 page overflow handling.
  */
 async function renderBlocksToPdf(pdfDoc, startPage, startY, blocks, ctx) {
-  const { fonts, crestImage, pageWidth, pageHeight, marginLeft, marginRight, bottomReserve = 52 } = ctx;
+  const { fonts, sansFonts, crestImage, pageWidth, pageHeight, marginLeft, marginRight, bottomReserve = 52 } = ctx;
   const usableW = pageWidth - marginLeft - marginRight;
   let page = startPage;
   let y = startY;
 
   const newContinuationPage = () => {
     page = pdfDoc.addPage([pageWidth, pageHeight]);
-    y = drawPdfMasterHeader(page, { fonts, crestImage, pageWidth, pageHeight });
+    y = drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
   };
 
   for (const block of blocks) {
@@ -659,7 +622,7 @@ async function renderBlocksToPdf(pdfDoc, startPage, startY, blocks, ctx) {
 }
 
 /**
- * Generate faithful 4-Page+ A4 PDF matching STIC_Event_Report_Template(1).pdf
+ * Generate faithful 6-Page+ A4 PDF matching the attached 6-Page Master PDF
  */
 async function buildEventReportPdfBuffer(reportData) {
   const pdfDoc = await PDFDocument.create();
@@ -668,6 +631,9 @@ async function buildEventReportPdfBuffer(reportData) {
     bold: await pdfDoc.embedFont(StandardFonts.TimesRomanBold),
     italic: await pdfDoc.embedFont(StandardFonts.TimesRomanItalic),
     boldItalic: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic)
+  };
+  const sansFonts = {
+    bold: await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   };
 
   const crestBuf = getSritCrestBuffer();
@@ -689,12 +655,12 @@ async function buildEventReportPdfBuffer(reportData) {
       font: fonts.bold,
       color: rgb(0.08, 0.1, 0.15)
     });
-    return yPos - 30;
+    return yPos - 28;
   };
 
   // ==================== PAGE 1: EVENT REPORT ====================
   let p1 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y1 = drawPdfMasterHeader(p1, { fonts, crestImage, pageWidth, pageHeight });
+  let y1 = drawPdfMasterHeader(p1, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
   y1 = drawCenteredHeading(p1, 'Event Report', y1);
 
   const formRows = [
@@ -747,18 +713,27 @@ async function buildEventReportPdfBuffer(reportData) {
   }
 
   y1 -= 10;
-  p1.drawText('Brief Report on the Event', {
+  const briefLbl = 'Brief Report on the Event';
+  p1.drawText(briefLbl, {
     x: marginLeft,
     y: y1,
     size: 12.5,
     font: fonts.bold,
     color: rgb(0.08, 0.1, 0.15)
   });
+  const briefLblW = fonts.bold.widthOfTextAtSize(briefLbl, 12.5);
+  p1.drawLine({
+    start: { x: marginLeft + briefLblW + 10, y: y1 - 3 },
+    end: { x: valueEndX, y: y1 - 3 },
+    thickness: 0.65,
+    color: rgb(0.45, 0.5, 0.58)
+  });
   y1 -= 20;
 
   const briefBlocks = parseRichHtmlToBlocks(reportData.briefReportHtml || '');
   await renderBlocksToPdf(pdfDoc, p1, y1, briefBlocks, {
     fonts,
+    sansFonts,
     crestImage,
     pageWidth,
     pageHeight,
@@ -769,7 +744,7 @@ async function buildEventReportPdfBuffer(reportData) {
 
   // ==================== PAGE 2: CSE-STIC OUTCOMES ====================
   let p2 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y2 = drawPdfMasterHeader(p2, { fonts, crestImage, pageWidth, pageHeight });
+  let y2 = drawPdfMasterHeader(p2, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
   y2 = drawCenteredHeading(p2, 'CSE-STIC Outcomes', y2);
 
   const outcomes = Array.isArray(reportData.outcomes) ? reportData.outcomes.slice(0, 4) : [];
@@ -780,14 +755,14 @@ async function buildEventReportPdfBuffer(reportData) {
       pdfDoc,
       p2,
       y2,
-      [{ type: 'list-item', align: 'left', runs: [{ text: clean, bold: false, italic: false, underline: false, sizePt: 11.5 }] }],
-      { fonts, crestImage, pageWidth, pageHeight, marginLeft: marginLeft + 4, marginRight, bottomReserve: 220 }
+      [{ type: 'list-item', align: 'left', runs: splitOutcomeBoldRuns(clean) }],
+      { fonts, sansFonts, crestImage, pageWidth, pageHeight, marginLeft: marginLeft + 4, marginRight, bottomReserve: 220 }
     );
     p2 = res.page;
-    y2 = res.y - 10;
+    y2 = res.y - 6;
   }
 
-  y2 = Math.min(y2 - 12, pageHeight - 405);
+  y2 = Math.min(y2 - 14, pageHeight - 360);
   const cleanMapping = normalizeOutcomeMapping(reportData.outcomeMapping);
   drawPdfOutcomeMappingTable(pdfDoc, p2, y2, {
     mapping: cleanMapping,
@@ -799,12 +774,13 @@ async function buildEventReportPdfBuffer(reportData) {
 
   // ==================== PAGE 3: PERMISSION LETTER ====================
   let p3 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y3 = drawPdfMasterHeader(p3, { fonts, crestImage, pageWidth, pageHeight });
+  let y3 = drawPdfMasterHeader(p3, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
   y3 = drawCenteredHeading(p3, 'Permission Letter', y3);
 
   const permBlocks = parseRichHtmlToBlocks(reportData.permissionLetterHtml || '');
   await renderBlocksToPdf(pdfDoc, p3, y3, permBlocks, {
     fonts,
+    sansFonts,
     crestImage,
     pageWidth,
     pageHeight,
@@ -813,14 +789,100 @@ async function buildEventReportPdfBuffer(reportData) {
     bottomReserve: 46
   });
 
-  // ==================== PAGE 4: FEEDBACK FORM ====================
+  // ==================== PAGE 4: EVENT FLYER ====================
   let p4 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y4 = drawPdfMasterHeader(p4, { fonts, crestImage, pageWidth, pageHeight });
-  y4 = drawCenteredHeading(p4, 'Feedback Form', y4);
+  let y4 = drawPdfMasterHeader(p4, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
+  y4 = drawCenteredHeading(p4, 'Event Flyer', y4);
+
+  const flyerBlocks = parseRichHtmlToBlocks(reportData.eventFlyerHtml || '');
+  await renderBlocksToPdf(pdfDoc, p4, y4, flyerBlocks, {
+    fonts,
+    sansFonts,
+    crestImage,
+    pageWidth,
+    pageHeight,
+    marginLeft,
+    marginRight,
+    bottomReserve: 46
+  });
+
+  // ==================== PAGE 5: PICTURES OF EVENT (Fig 1.1 & Fig 1.2 Boxes) ====================
+  const rawPics = Array.isArray(reportData.eventPictures) && reportData.eventPictures.length > 0
+    ? reportData.eventPictures
+    : [{ label: 'Fig 1.1', imageDataUrl: '' }, { label: 'Fig 1.2', imageDataUrl: '' }];
+
+  const usableBoxW = pageWidth - marginLeft - marginRight;
+  const boxH = 248;
+  for (let i = 0; i < rawPics.length; i += 2) {
+    const picPage = pdfDoc.addPage([pageWidth, pageHeight]);
+    let py = drawPdfMasterHeader(picPage, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
+    py = drawCenteredHeading(picPage, 'Pictures of Event', py);
+
+    const pair = rawPics.slice(i, i + 2);
+    for (let j = 0; j < pair.length; j++) {
+      const pic = pair[j];
+      const boxBottomY = py - boxH;
+      picPage.drawRectangle({
+        x: marginLeft,
+        y: boxBottomY,
+        width: usableBoxW,
+        height: boxH,
+        color: rgb(1, 1, 1),
+        borderColor: rgb(0.58, 0.64, 0.72),
+        borderWidth: 0.85
+      });
+
+      const resolvedPic = pic?.imageDataUrl ? resolveImageSourceBuffer(pic.imageDataUrl) : null;
+      if (resolvedPic) {
+        try {
+          const embeddedPic =
+            resolvedPic.ext === 'png'
+              ? await pdfDoc.embedPng(resolvedPic.buffer)
+              : (resolvedPic.ext === 'jpg' || resolvedPic.ext === 'jpeg')
+              ? await pdfDoc.embedJpg(resolvedPic.buffer)
+              : null;
+          if (embeddedPic) {
+            const dims = embeddedPic.scale(1);
+            const innerW = usableBoxW - 12;
+            const innerH = boxH - 12;
+            const sc = Math.min(innerW / dims.width, innerH / dims.height);
+            const dw = dims.width * sc;
+            const dh = dims.height * sc;
+            picPage.drawImage(embeddedPic, {
+              x: marginLeft + (usableBoxW - dw) / 2,
+              y: boxBottomY + (boxH - dh) / 2,
+              width: dw,
+              height: dh
+            });
+          }
+        } catch (e) {
+          console.warn('[PDF PIC BOX SKIP]', e.message);
+        }
+      }
+
+      const cap = toWinAnsiSafe(pic?.label || `Fig 1.${i + j + 1}`);
+      const capW = fonts.bold.widthOfTextAtSize(cap, 11.5);
+      picPage.drawText(cap, {
+        x: (pageWidth - capW) / 2,
+        y: boxBottomY - 18,
+        size: 11.5,
+        font: fonts.bold,
+        color: rgb(0.08, 0.1, 0.15)
+      });
+
+      py = boxBottomY - 38;
+    }
+  }
+
+  // ==================== PAGE 6: FEEDBACK FORM ====================
+  let p6 = pdfDoc.addPage([pageWidth, pageHeight]);
+  let y6 = drawPdfMasterHeader(p6, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
+  y6 = drawCenteredHeading(p6, 'Feedback Form', y6);
 
   const feedbackBlocks = parseRichHtmlToBlocks(reportData.feedbackFormHtml || '');
-  const fbRes = await renderBlocksToPdf(pdfDoc, p4, y4, feedbackBlocks, {
+  const fbRes = await renderBlocksToPdf(pdfDoc, p6, y6, feedbackBlocks, {
     fonts,
+    sansFonts,
     crestImage,
     pageWidth,
     pageHeight,
@@ -984,24 +1046,83 @@ function buildEventReportDocxBuffer(reportData) {
   `;
 
   const briefHeading =
-    '<w:p><w:pPr><w:spacing w:before="280" w:after="140"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="24"/></w:rPr><w:t>Brief Report on the Event</w:t></w:r></w:p>';
+    `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="3" w:color="64748B"/></w:pBdr><w:spacing w:before="280" w:after="140"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="24"/></w:rPr><w:t>Brief Report on the Event</w:t></w:r></w:p>`;
   const briefBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.briefReportHtml || ''));
 
-  // Page 2: Outcomes + Outcome Mapping
+  // Page 2: Outcomes (with highlighted bold phrases) + Outcome Mapping
   const outcomesList = Array.isArray(reportData.outcomes) ? reportData.outcomes : [];
   const outcomesXml = outcomesList
     .filter((o) => String(o || '').trim())
-    .map(
-      (o) =>
-        `<w:p><w:pPr><w:ind w:left="480" w:hanging="240"/><w:spacing w:after="180" w:line="276" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">&#x2022;  ${escapeXml(o)}</w:t></w:r></w:p>`
-    )
+    .map((o) => {
+      const runs = splitOutcomeBoldRuns(o)
+        .map(
+          (r) =>
+            `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${r.bold ? '<w:b/>' : ''}<w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${escapeXml(r.text)}</w:t></w:r>`
+        )
+        .join('');
+      return `<w:p><w:pPr><w:ind w:left="480" w:hanging="240"/><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">&#x2022;  </w:t></w:r>${runs}</w:p>`;
+    })
     .join('\n');
   const mappingTableXml = buildDocxOutcomeMappingTableXml(normalizeOutcomeMapping(reportData.outcomeMapping));
 
   // Page 3: Permission Letter
   const permBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.permissionLetterHtml || ''));
 
-  // Page 4: Feedback Form + Signatures
+  // Page 4: Event Flyer
+  const flyerBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.eventFlyerHtml || ''));
+
+  // Page 5: Pictures of Event (Crisp Bordered Boxes for Fig 1.1 & Fig 1.2)
+  const rawPics = Array.isArray(reportData.eventPictures) && reportData.eventPictures.length > 0
+    ? reportData.eventPictures
+    : [{ label: 'Fig 1.1', imageDataUrl: '' }, { label: 'Fig 1.2', imageDataUrl: '' }];
+
+  const picturesPageXml = rawPics
+    .map((pic, idx) => {
+      const resolvedPic = pic?.imageDataUrl ? resolveImageSourceBuffer(pic.imageDataUrl) : null;
+      let innerContentXml = '<w:p><w:r><w:t></w:t></w:r></w:p>';
+      if (resolvedPic) {
+        const safeExt = (resolvedPic.ext || 'png').replace('jpeg', 'jpg');
+        extSet.add(safeExt);
+        const rId = `rIdImg${mediaSeq}`;
+        const fileName = `event_pic_${mediaSeq}.${safeExt}`;
+        mediaSeq += 1;
+        docPrSeq += 1;
+        zip.file(`word/media/${fileName}`, resolvedPic.buffer);
+        relEntries.push(
+          `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${fileName}"/>`
+        );
+        const dims = getImageDimensions(resolvedPic.buffer, safeExt);
+        const boxMaxEmuW = 5400000;
+        const boxMaxEmuH = 3100000;
+        const sc = Math.min(boxMaxEmuW / Math.max(1, dims.width), boxMaxEmuH / Math.max(1, dims.height));
+        const cx = Math.max(914400, Math.round(dims.width * sc));
+        const cy = Math.max(600000, Math.round(dims.height * sc));
+        innerContentXml = `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="40"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrSeq}" name="${fileName}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrSeq}" name="${fileName}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></wp:drawing></w:r></w:p>`;
+      }
+      const capText = escapeXml(pic?.label || `Fig 1.${idx + 1}`);
+      return `
+        <w:tbl>
+          <w:tblPr>
+            <w:tblW w:w="9602" w:type="dxa"/>
+            <w:tblBorders>
+              <w:top w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
+              <w:left w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
+              <w:right w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
+            </w:tblBorders>
+          </w:tblPr>
+          <w:tblGrid><w:gridCol w:w="9602"/></w:tblGrid>
+          <w:tr>
+            <w:trPr><w:trHeight w:val="3800" w:hRule="atLeast"/></w:trPr>
+            <w:tc><w:tcPr><w:tcW w:w="9602" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${innerContentXml}</w:tc>
+          </w:tr>
+        </w:tbl>
+        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="100" w:after="220"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/><w:color w:val="0F172A"/></w:rPr><w:t>${capText}</w:t></w:r></w:p>
+      `;
+    })
+    .join('\n');
+
+  // Page 6: Feedback Form + Signatures
   const feedbackBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.feedbackFormHtml || ''));
   const signatureTableXml = `
     <w:p><w:pPr><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
@@ -1027,9 +1148,9 @@ function buildEventReportDocxBuffer(reportData) {
     </w:tbl>
   `;
 
-  // Repeating Word Header (word/header1.xml) matching orange-bordered SRIT letterhead
+  // Repeating Word Header (word/header1.xml) matching borderless SRIT Institutional Masthead
   const crestDrawingXml = crestBuf
-    ? `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="685800" cy="685800"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="srit_crest.png"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="srit_crest.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdH1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="685800" cy="685800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
+    ? `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="914400" cy="880000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="srit_crest.png"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="srit_crest.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdH1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="880000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
     : '';
 
   const headerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1038,45 +1159,36 @@ function buildEventReportDocxBuffer(reportData) {
     <w:tblPr>
       <w:tblW w:w="9602" w:type="dxa"/>
       <w:tblBorders>
-        <w:top w:val="single" w:sz="12" w:space="0" w:color="EA580C"/>
-        <w:left w:val="single" w:sz="12" w:space="0" w:color="EA580C"/>
-        <w:bottom w:val="single" w:sz="12" w:space="0" w:color="EA580C"/>
-        <w:right w:val="single" w:sz="12" w:space="0" w:color="EA580C"/>
-        <w:insideV w:val="single" w:sz="10" w:space="0" w:color="EA580C"/>
+        <w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/>
+        <w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>
       </w:tblBorders>
       <w:tblLayout w:type="fixed"/>
     </w:tblPr>
-    <w:tblGrid><w:gridCol w:w="1200"/><w:gridCol w:w="8402"/></w:tblGrid>
+    <w:tblGrid><w:gridCol w:w="2100"/><w:gridCol w:w="7502"/></w:tblGrid>
     <w:tr>
       <w:tc>
-        <w:tcPr><w:tcW w:w="1200" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="20" w:after="20"/></w:pPr><w:r>${crestDrawingXml}</w:r></w:p>
-        <w:p><w:pPr><w:jc w:val="center"/><w:shd w:val="clear" w:color="auto" w:fill="EA580C"/><w:spacing w:before="10" w:after="10"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="12"/></w:rPr><w:t>AUTONOMOUS</w:t></w:r></w:p>
+        <w:tcPr><w:tcW w:w="2100" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+        <w:p><w:pPr><w:jc w:val="right"/><w:spacing w:before="10" w:after="10"/></w:pPr><w:r>${crestDrawingXml}</w:r></w:p>
       </w:tc>
       <w:tc>
-        <w:tcPr><w:tcW w:w="8402" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="36"/><w:color w:val="0F172A"/></w:rPr><w:t>Srinivasa Ramanujan Institute of Technology</w:t></w:r></w:p>
-        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="20"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="15"/><w:color w:val="0F172A"/></w:rPr><w:t>AUTONOMOUS</w:t></w:r></w:p>
-        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="30"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="19"/><w:color w:val="1E293B"/></w:rPr><w:t>Rotarypuram Village, BK Samudram Mandal, Anantapur - 515701</w:t></w:r></w:p>
-        <w:p><w:pPr><w:jc w:val="center"/><w:pBdr><w:top w:val="single" w:sz="4" w:space="2" w:color="64748B"/></w:pBdr><w:spacing w:after="20"/></w:pPr>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/></w:rPr><w:t xml:space="preserve">Accredited by </w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/><w:color w:val="EA580C"/></w:rPr><w:t>NBA</w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/></w:rPr><w:t xml:space="preserve"> &amp; </w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/><w:color w:val="EA580C"/></w:rPr><w:t>NAAC</w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/></w:rPr><w:t xml:space="preserve"> with </w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/><w:color w:val="EA580C"/></w:rPr><w:t>&quot;A&quot;</w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/></w:rPr><w:t xml:space="preserve"> Grade, Affiliated to </w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/><w:color w:val="EA580C"/></w:rPr><w:t>JNTUA</w:t></w:r>
-          <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/></w:rPr><w:t>, Anantapuramu</w:t></w:r>
+        <w:tcPr><w:tcW w:w="7502" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="44"/><w:color w:val="F26B14"/></w:rPr><w:t>Srinivasa Ramanujan</w:t></w:r></w:p>
+        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="30"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="40"/><w:color w:val="0F172A"/></w:rPr><w:t>Institute of Technology</w:t></w:r></w:p>
+        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="20"/></w:pPr>
+          <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="17"/><w:color w:val="0F172A"/></w:rPr><w:t>AUTONOMOUS</w:t></w:r>
+          <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="17"/><w:color w:val="F26B14"/></w:rPr><w:t xml:space="preserve">  |  </w:t></w:r>
+          <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="17"/><w:color w:val="0F172A"/></w:rPr><w:t>NBA</w:t></w:r>
+          <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="17"/><w:color w:val="F26B14"/></w:rPr><w:t xml:space="preserve">  |  </w:t></w:r>
+          <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="17"/><w:color w:val="0F172A"/></w:rPr><w:t>NAAC &quot;A&quot; GRADE</w:t></w:r>
         </w:p>
       </w:tc>
     </w:tr>
   </w:tbl>
   <w:p>
-    <w:pPr><w:jc w:val="center"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="94A3B8"/></w:pBdr><w:spacing w:before="80" w:after="120"/></w:pPr>
-    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="21"/><w:color w:val="EA580C"/></w:rPr><w:t>CSE-STIC</w:t></w:r>
-    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="21"/><w:color w:val="64748B"/></w:rPr><w:t xml:space="preserve">  |  </w:t></w:r>
-    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="21"/><w:color w:val="0F172A"/></w:rPr><w:t>Sustainable Technology &amp; Innovation Club</w:t></w:r>
+    <w:pPr><w:jc w:val="center"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="64748B"/></w:pBdr><w:spacing w:before="60" w:after="120"/></w:pPr>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="22"/><w:color w:val="9A3412"/></w:rPr><w:t>CSE-STIC</w:t></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="22"/><w:color w:val="64748B"/></w:rPr><w:t xml:space="preserve">   |   </w:t></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="22"/><w:color w:val="0F172A"/></w:rPr><w:t>Sustainable Technology &amp; Innovation Club</w:t></w:r>
   </w:p>
 </w:hdr>`;
 
@@ -1100,6 +1212,12 @@ function buildEventReportDocxBuffer(reportData) {
     ${pageBreak}
     ${pageHeading('Permission Letter')}
     ${permBodyXml}
+    ${pageBreak}
+    ${pageHeading('Event Flyer')}
+    ${flyerBodyXml}
+    ${pageBreak}
+    ${pageHeading('Pictures of Event')}
+    ${picturesPageXml}
     ${pageBreak}
     ${pageHeading('Feedback Form')}
     ${feedbackBodyXml}

@@ -29,7 +29,6 @@ import {
 import { api, authState } from '../api';
 import SRITLogo from '../components/SRITLogo';
 import ShowcasePhotoCarousel from '../components/ShowcasePhotoCarousel';
-import UiStyleSwitch from '../components/UiStyleSwitch';
 
 const STATUS_BADGE_CLASS = {
   Completed: 'badge-success',
@@ -114,8 +113,6 @@ export default function HomeView({
   showToast,
   theme,
   onToggleTheme,
-  uiStyle,
-  onToggleUiStyle,
   viewMode = 'auto'
 }) {
   const [currentUser, setCurrentUser] = useState(() => authState.getUser());
@@ -589,13 +586,6 @@ export default function HomeView({
                   {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
                   <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
                 </button>
-              )}
-
-              {onToggleUiStyle && (
-                <UiStyleSwitch
-                  uiStyle={uiStyle}
-                  onToggleUiStyle={onToggleUiStyle}
-                />
               )}
             </div>
           </div>

@@ -3,7 +3,6 @@ import { Lock, UserCheck, ArrowRight, ArrowLeft, Shield, AlertCircle, Sun, Moon,
 import { api, authState } from '../api';
 import ClubAnimationStudio from '../components/ClubAnimationStudio';
 import ViewModeSwitch from '../components/ViewModeSwitch';
-import UiStyleSwitch from '../components/UiStyleSwitch';
 import SiteFooter from '../components/SiteFooter';
 
 // 12 AVAILABLE ROLES
@@ -200,8 +199,6 @@ export default function LoginView({
   onLoginSuccess,
   theme,
   onToggleTheme,
-  uiStyle,
-  onToggleUiStyle,
   onReplayIntro,
   viewMode,
   onToggleViewMode,
@@ -353,14 +350,6 @@ export default function LoginView({
           TOP CONTROL BAR: VIEW MODE SWITCH & THEME SWITCH
           ================================================== */}
       <div className="login-top-switch-bar" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-        {onToggleUiStyle && (
-          <UiStyleSwitch
-            uiStyle={uiStyle}
-            onToggleUiStyle={onToggleUiStyle}
-            compact={isMobile}
-          />
-        )}
-
         <ViewModeSwitch
           viewMode={viewMode}
           onToggleViewMode={onToggleViewMode}

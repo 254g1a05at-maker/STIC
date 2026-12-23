@@ -12,7 +12,6 @@ import {
 import { authState } from '../api';
 import SRITLogo from './SRITLogo';
 import ViewModeSwitch from './ViewModeSwitch';
-import UiStyleSwitch from './UiStyleSwitch';
 
 export default function TopHeader({
   setMobileOpen,
@@ -22,8 +21,6 @@ export default function TopHeader({
   onOpenQuickAction,
   theme,
   onToggleTheme,
-  uiStyle,
-  onToggleUiStyle,
   sidebarCollapsed,
   onToggleSidebar,
   isMobile,
@@ -134,15 +131,6 @@ export default function TopHeader({
       </div>
 
       <div className="header-actions" style={{ gap: isMobile ? '6px' : '8px' }}>
-        {/* Temporary Original / Liquid Glass Comparison Toggle */}
-        {onToggleUiStyle && (
-          <UiStyleSwitch
-            uiStyle={uiStyle}
-            onToggleUiStyle={onToggleUiStyle}
-            compact={isCompactBar}
-          />
-        )}
-
         {/* Desktop View & Mobile View Switcher Pill */}
         <ViewModeSwitch
           viewMode={viewMode}

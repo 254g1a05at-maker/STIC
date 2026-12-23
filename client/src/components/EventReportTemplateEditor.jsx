@@ -361,12 +361,22 @@ export default function EventReportTemplateEditor({
 
   const scrollToPage = (pageNum) => {
     setActivePageNav(pageNum);
+    const ws = workspaceRef.current;
+    if (!ws) return;
     if (pageViewMode === 'single') {
-      if (workspaceRef.current) workspaceRef.current.scrollTop = 0;
+      ws.scrollTop = 0;
       return;
     }
     requestAnimationFrame(() => {
-      pageRefs[pageNum]?.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      const target = pageRefs[pageNum]?.current;
+      if (!target) return;
+      if (ws.scrollHeight > ws.clientHeight + 10) {
+        const wsRect = ws.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        ws.scrollTop = Math.max(0, ws.scrollTop + (targetRect.top - wsRect.top) - 16);
+      } else {
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
     });
   };
 

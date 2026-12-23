@@ -30,10 +30,25 @@ export default function RichA4EditorBlock({
   const replaceInputRef = useRef(null);
   const savedRangeRef = useRef(null);
   const selectedImgWrapRef = useRef(null);
+  const lastMeasuredPagesRef = useRef(1);
 
   const [selectedImgState, setSelectedImgState] = useState(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [overflowPages, setOverflowPages] = useState(1);
+
+  const measureOverflow = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    const h = el.scrollHeight || 0;
+    const pagesNeeded = Math.max(1, Math.ceil(h / Math.max(240, printableHeightPx)));
+    if (pagesNeeded !== lastMeasuredPagesRef.current) {
+      lastMeasuredPagesRef.current = pagesNeeded;
+      setOverflowPages(pagesNeeded);
+      if (typeof onOverflowPagesChange === 'function') {
+        onOverflowPagesChange(pagesNeeded);
+      }
+    }
+  };
 
   // Sync HTML strictly on external template load / reset / AI population (never while typing)
   useEffect(() => {
@@ -44,40 +59,12 @@ export default function RichA4EditorBlock({
     }
     setSelectedImgState(null);
     selectedImgWrapRef.current = null;
+    measureOverflow();
   }, [syncVersion]);
-
-  const lastMeasuredPagesRef = useRef(1);
-
-  // Monitor physical overflow vs A4 printable height (debounced cleanly to prevent jitter)
-  useEffect(() => {
-    const el = editorRef.current;
-    if (!el) return;
-    let rafId = null;
-    const measure = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        const h = el.scrollHeight || 0;
-        const pagesNeeded = Math.max(1, Math.ceil(h / Math.max(240, printableHeightPx)));
-        if (pagesNeeded !== lastMeasuredPagesRef.current) {
-          lastMeasuredPagesRef.current = pagesNeeded;
-          setOverflowPages(pagesNeeded);
-          if (typeof onOverflowPagesChange === 'function') {
-            onOverflowPagesChange(pagesNeeded);
-          }
-        }
-      });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      ro.disconnect();
-    };
-  }, [printableHeightPx]);
 
   const emitHtml = () => {
     if (!editorRef.current || typeof onChange !== 'function') return;
+    measureOverflow();
     onChange(editorRef.current.innerHTML);
   };
 

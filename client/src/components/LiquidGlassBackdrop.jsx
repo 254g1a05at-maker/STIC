@@ -210,7 +210,7 @@ export default function LiquidGlassBackdrop({ theme = 'light' }) {
     const start = performance.now();
     let frameId = null;
 
-    const renderFrame = (now) => {
+    const drawSingle = (now) => {
       const m = mouseRef.current;
       m.x += (m.targetX - m.x) * 0.08;
       m.y += (m.targetY - m.y) * 0.08;
@@ -220,15 +220,34 @@ export default function LiquidGlassBackdrop({ theme = 'light' }) {
       gl.uniform2f(locMouse, m.x, m.y);
       gl.uniform1f(locDark, themeRef.current === 'dark' ? 1.0 : 0.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
 
-      if (!reduceMotion) {
+    const renderFrame = (now) => {
+      const isPaused = document.documentElement.getAttribute('data-static-backdrop') === 'true';
+      drawSingle(now);
+
+      if (!reduceMotion && !isPaused) {
         frameId = requestAnimationFrame(renderFrame);
+      } else {
+        frameId = null;
       }
     };
 
     frameId = requestAnimationFrame(renderFrame);
 
+    // Watch attribute so pausing/resuming backdrop (e.g., while editing A4 documents) is seamless
+    const mo = new MutationObserver(() => {
+      const isPaused = document.documentElement.getAttribute('data-static-backdrop') === 'true';
+      if (isPaused) {
+        drawSingle(performance.now());
+      } else if (!reduceMotion && !frameId) {
+        frameId = requestAnimationFrame(renderFrame);
+      }
+    });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-static-backdrop', 'data-theme'] });
+
     return () => {
+      mo.disconnect();
       window.removeEventListener('resize', resize);
       if (frameId) cancelAnimationFrame(frameId);
     };

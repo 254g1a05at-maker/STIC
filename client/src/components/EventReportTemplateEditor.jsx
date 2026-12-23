@@ -30,7 +30,9 @@ import {
   Loader2,
   Printer,
   Trash2,
-  CheckCircle2
+  CheckCircle2,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { api } from '../api';
 import RichA4EditorBlock from './RichA4EditorBlock';
@@ -96,6 +98,8 @@ export default function EventReportTemplateEditor({
   // Toolbar, Zoom & Page Navigation state (default 100% — no transform jitter)
   const [zoom, setZoom] = useState(1.0);
   const [activePageNav, setActivePageNav] = useState(1);
+  const [pageViewMode, setPageViewMode] = useState('all'); // 'all' | 'single'
+  const [isExpanded, setIsExpanded] = useState(false);
   const [fontSizePt, setFontSizePt] = useState('11.5pt');
   const [savingDraft, setSavingDraft] = useState(false);
   const [exportingFormat, setExportingFormat] = useState('');
@@ -114,6 +118,7 @@ export default function EventReportTemplateEditor({
   const activeEditorRef = useRef(null);
   const cursorImgInputRef = useRef(null);
   const aiAssistImgInputRef = useRef(null);
+  const workspaceRef = useRef(null);
   const pageRefs = {
     1: useRef(null),
     2: useRef(null),
@@ -139,7 +144,22 @@ export default function EventReportTemplateEditor({
 
   useEffect(() => {
     loadDrafts();
+    document.documentElement.setAttribute('data-static-backdrop', 'true');
+    return () => {
+      document.documentElement.removeAttribute('data-static-backdrop');
+    };
   }, []);
+
+  useEffect(() => {
+    if (isExpanded) {
+      document.documentElement.setAttribute('data-template-expanded', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-template-expanded');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-template-expanded');
+    };
+  }, [isExpanded]);
 
   const updateField = (field, val) => {
     setReportData((prev) => ({ ...prev, [field]: val }));
@@ -341,7 +361,13 @@ export default function EventReportTemplateEditor({
 
   const scrollToPage = (pageNum) => {
     setActivePageNav(pageNum);
-    pageRefs[pageNum]?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (pageViewMode === 'single') {
+      if (workspaceRef.current) workspaceRef.current.scrollTop = 0;
+      return;
+    }
+    requestAnimationFrame(() => {
+      pageRefs[pageNum]?.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    });
   };
 
   // Stic AI Auto-Fill into 4-Page Template
@@ -471,7 +497,10 @@ export default function EventReportTemplateEditor({
   };
 
   return (
-    <div className="event-template-editor-shell" data-testid="event-report-template-editor">
+    <div
+      className={`event-template-editor-shell ${isExpanded ? 'is-expanded' : ''}`}
+      data-testid="event-report-template-editor"
+    >
       <input
         ref={cursorImgInputRef}
         type="file"
@@ -528,6 +557,17 @@ export default function EventReportTemplateEditor({
             >
               <FilePlus2 size={14} />
               <span>New Blank</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setIsExpanded((v) => !v)}
+              title={isExpanded ? 'Exit Enlarged Full Screen' : 'Enlarge Screen for Comfortable Editing'}
+              data-testid="toggle-enlarge-editor-btn"
+            >
+              {isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <span>{isExpanded ? 'Exit Enlarge' : 'Enlarge Screen'}</span>
             </button>
 
             <button
@@ -785,6 +825,18 @@ export default function EventReportTemplateEditor({
 
           <div className="template-nav-zoom">
             <div className="template-page-pills">
+              <button
+                type="button"
+                className={`page-jump-btn ${pageViewMode === 'single' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setPageViewMode((m) => (m === 'single' ? 'all' : 'single'));
+                  if (workspaceRef.current) workspaceRef.current.scrollTop = 0;
+                }}
+                title="Switch between Viewing Single Page cleanly or All 4 Pages stacked"
+                data-testid="toggle-single-page-btn"
+              >
+                {pageViewMode === 'single' ? 'Single Page' : 'All 4 Pages'}
+              </button>
               {[
                 { num: 1, label: 'P1 Report' },
                 { num: 2, label: 'P2 Outcomes' },
@@ -832,13 +884,17 @@ export default function EventReportTemplateEditor({
       </div>
 
       {/* DOCUMENT WORKSPACE CANVAS (4 WHITE A4 SHEETS ON LIQUID GLASS DESK) */}
-      <div className="a4-workspace-scroll">
+      <div ref={workspaceRef} className="a4-workspace-scroll">
         <div
           className="a4-pages-stack"
           style={zoom !== 1 ? { zoom } : undefined}
         >
           {/* ==================== PAGE 1: EVENT REPORT ==================== */}
-          <section ref={pageRefs[1]} className="a4-sheet" data-testid="a4-page-1">
+          <section
+            ref={pageRefs[1]}
+            className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 1 ? 'is-hidden-page' : ''}`}
+            data-testid="a4-page-1"
+          >
             <SritMasterHeader />
             <h2 className="a4-page-heading">Event Report</h2>
 
@@ -950,7 +1006,11 @@ export default function EventReportTemplateEditor({
           </section>
 
           {/* ==================== PAGE 2: CSE-STIC OUTCOMES ==================== */}
-          <section ref={pageRefs[2]} className="a4-sheet" data-testid="a4-page-2">
+          <section
+            ref={pageRefs[2]}
+            className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 2 ? 'is-hidden-page' : ''}`}
+            data-testid="a4-page-2"
+          >
             <SritMasterHeader />
             <h2 className="a4-page-heading">CSE-STIC Outcomes</h2>
 
@@ -979,7 +1039,11 @@ export default function EventReportTemplateEditor({
           </section>
 
           {/* ==================== PAGE 3: PERMISSION LETTER ==================== */}
-          <section ref={pageRefs[3]} className="a4-sheet" data-testid="a4-page-3">
+          <section
+            ref={pageRefs[3]}
+            className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 3 ? 'is-hidden-page' : ''}`}
+            data-testid="a4-page-3"
+          >
             <SritMasterHeader />
             <h2 className="a4-page-heading">Permission Letter</h2>
 
@@ -998,7 +1062,11 @@ export default function EventReportTemplateEditor({
           </section>
 
           {/* ==================== PAGE 4: FEEDBACK FORM ==================== */}
-          <section ref={pageRefs[4]} className="a4-sheet a4-sheet-page4" data-testid="a4-page-4">
+          <section
+            ref={pageRefs[4]}
+            className={`a4-sheet a4-sheet-page4 ${pageViewMode === 'single' && activePageNav !== 4 ? 'is-hidden-page' : ''}`}
+            data-testid="a4-page-4"
+          >
             <SritMasterHeader />
             <h2 className="a4-page-heading">Feedback Form</h2>
 

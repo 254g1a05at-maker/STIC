@@ -607,7 +607,7 @@ export default function DocumentsView({
   };
 
   return (
-    <div className="page-container">
+    <div className={`page-container ${activeTab === 'event-template' ? 'is-template-mode' : ''}`}>
       {/* Top Header */}
       <div className="page-header-row no-print" style={{ alignItems: 'center' }}>
         <div className="page-title-wrap">

@@ -1815,6 +1815,11 @@ html[data-template-expanded="true"] .tab-container {
   display: none !important;
 }
 
+html:has(.a4-preview-overlay) .sidebar,
+html:has(.a4-preview-overlay) .top-header {
+  z-index: 1 !important;
+}
+
 html[data-template-expanded="true"] .main-content {
   margin-left: 0 !important;
   padding: 0 !important;

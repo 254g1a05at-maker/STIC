@@ -471,7 +471,20 @@ export default function EventReportTemplateEditor({
       const fd = new FormData();
       fd.append('notes', aiNotes.trim());
       fd.append('outcome_mapping', JSON.stringify(normalizedMapping));
-      fd.append('existing_report_data', JSON.stringify({ ...reportData, outcomeMapping: normalizedMapping }));
+      fd.append(
+        'existing_report_data',
+        JSON.stringify({
+          title: reportData.title || '',
+          eventType: reportData.eventType || '',
+          dates: reportData.dates || '',
+          organizedBy: reportData.organizedBy || 'CSE-STIC, Department of CSE',
+          targetAudience: reportData.targetAudience || '',
+          coordinators: reportData.coordinators || '',
+          professionalBodies: reportData.professionalBodies || '',
+          briefReportHtml: (reportData.briefReportHtml || '').replace(/src="data:image\/[^"]+"/gi, 'src=""'),
+          outcomeMapping: normalizedMapping
+        })
+      );
       aiAssistFiles.forEach((item) => fd.append('pictures', item.file));
 
       const res = await api.aiFillEventReport(fd);

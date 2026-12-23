@@ -52,11 +52,14 @@ function fileFilter(req, file, cb) {
   cb(null, true);
 }
 
-// 100MB file size limit for uploads (matches Cloudinary free-tier video limit)
+// 100MB file size limit for uploads, 25MB field limit for JSON payloads
 const upload = multer({
   storage: storage,
   fileFilter: fileFilter,
-  limits: { fileSize: 100 * 1024 * 1024 }
+  limits: {
+    fileSize: 100 * 1024 * 1024,
+    fieldSize: 25 * 1024 * 1024
+  }
 });
 
 // Cloudinary configuration (used automatically when env vars are present)

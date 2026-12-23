@@ -2037,7 +2037,7 @@ export const api = {
       for (const pFile of allFiles) {
         if (pFile && typeof pFile === 'object' && pFile.size > 0) {
           try {
-            const compressed = await compressImageFile(pFile, 1000, 1000, 0.78);
+            const compressed = await compressImageFile(pFile, 1920, 1920, 0.92);
             if (compressed) dataUrls.push(compressed);
           } catch (e) {}
         }

@@ -169,6 +169,7 @@ export default function TopHeader({
                 onClick={() => setShowQuickMenu(false)}
               />
               <div
+                className="header-quick-dropdown"
                 style={{
                   position: 'absolute',
                   right: 0,

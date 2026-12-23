@@ -376,7 +376,7 @@ export default function ActivityLogView({ showToast }) {
   );
 
   return (
-    <div style={{ padding: '24px 28px', maxWidth: '1440px', margin: '0 auto', color: 'var(--text-main)' }}>
+    <div className="activity-log-page" style={{ padding: '24px 28px', maxWidth: '1440px', margin: '0 auto', color: 'var(--text-main)' }}>
       {/* 1. Header Bar */}
       <div
         style={{

@@ -316,7 +316,7 @@ export default function App() {
   if (!currentUser) {
     return (
       <>
-        {uiStyle === 'liquid' && <LiquidGlassBackdrop />}
+        {uiStyle === 'liquid' && <LiquidGlassBackdrop theme={theme} />}
         <LoginView
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -351,7 +351,7 @@ export default function App() {
 
   return (
     <div className={`app-layout ${isMobile ? 'mode-mobile' : 'mode-desktop'}`}>
-      {uiStyle === 'liquid' && <LiquidGlassBackdrop />}
+      {uiStyle === 'liquid' && <LiquidGlassBackdrop theme={theme} />}
       {/* Sidebar Navigation (hidden on standalone Home Showcase page) */}
       {!isStandaloneHome && (
         <Sidebar

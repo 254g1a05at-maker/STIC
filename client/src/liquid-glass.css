@@ -1,7 +1,7 @@
 /* ==========================================================================
-   CSE - STIC: Apple-Inspired Liquid Glass Design Layer
+   CSE - STIC: Apple iOS 26 Liquid Glass Design Layer
    Activated strictly when [data-ui-style="liquid"] is set on <html>.
-   White, Pearl Grey & Vibrant STIC Orange (#EA580C) Frosted Surfaces.
+   Genuine Transparent Reflective Glass · Optical Edge Refraction · Depth
    ========================================================================== */
 
 /* Shared Toggle Pill Styles (Visible in both Original and Liquid Glass modes) */
@@ -30,17 +30,24 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 180ms var(--ease-ui), color 180ms var(--ease-ui), box-shadow 180ms var(--ease-ui);
+  transition: background-color 220ms cubic-bezier(0.22, 1.25, 0.36, 1),
+    color 200ms ease,
+    transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1),
+    box-shadow 220ms ease;
 }
 
 .ui-style-option:hover {
   color: var(--text-main);
 }
 
+.ui-style-option:active {
+  transform: scale(0.96);
+}
+
 .ui-style-option.active {
-  background: #ea580c;
+  background: linear-gradient(135deg, #ea580c 0%, #fb923c 100%);
   color: #ffffff;
-  box-shadow: 0 3px 10px -2px rgba(234, 88, 12, 0.4);
+  box-shadow: 0 4px 12px -2px rgba(234, 88, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .ui-style-switch.is-compact .ui-style-option {
@@ -49,72 +56,136 @@
 }
 
 /* ==========================================================================
-   LIQUID GLASS CORE THEME TOKENS (PEARL GREY, WHITE & #EA580C)
+   TRANSPARENT LIQUID GLASS TOKENS (LIGHT PEARL-ORANGE & DARK SMOKED GLASS)
    ========================================================================== */
 [data-ui-style="liquid"] {
-  --glass-bg: rgba(255, 255, 255, 0.72);
-  --glass-bg-elevated: rgba(255, 255, 255, 0.84);
-  --glass-bg-soft: rgba(255, 255, 255, 0.56);
-  --glass-border: rgba(255, 255, 255, 0.9);
-  --glass-border-subtle: rgba(15, 23, 42, 0.08);
-  --glass-blur: blur(24px) saturate(175%);
-  --glass-blur-heavy: blur(28px) saturate(185%);
-  --glass-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  --glass-shadow-hover: 0 22px 46px -14px rgba(234, 88, 12, 0.14), 0 12px 24px -10px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+  --glass-surface: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.16) 52%,
+    rgba(248, 250, 252, 0.28) 100%
+  );
+  --glass-surface-elevated: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.54) 0%,
+    rgba(255, 255, 255, 0.24) 60%,
+    rgba(255, 255, 255, 0.38) 100%
+  );
+  --glass-surface-soft: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-border-subtle: rgba(15, 23, 42, 0.1);
+  --glass-blur: blur(24px) saturate(195%) brightness(1.04);
+  --glass-blur-heavy: blur(30px) saturate(210%) brightness(1.06);
+  --glass-bevel:
+    0 18px 40px -16px rgba(15, 23, 42, 0.16),
+    0 4px 12px -4px rgba(234, 88, 12, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
+    inset 1.5px 0 1px rgba(255, 255, 255, 0.52),
+    inset 0 -2px 4px rgba(15, 23, 42, 0.06),
+    inset 0 -1px 2px rgba(234, 88, 12, 0.12);
+  --glass-bevel-hover:
+    0 24px 48px -14px rgba(234, 88, 12, 0.2),
+    0 12px 26px -10px rgba(15, 23, 42, 0.12),
+    inset 0 2px 1.5px rgba(255, 255, 255, 1),
+    inset 1.5px 0 1px rgba(255, 255, 255, 0.68),
+    inset 0 -2px 4px rgba(234, 88, 12, 0.16);
+  --glass-specular: radial-gradient(
+    360px circle at var(--gx, 50%) var(--gy, 0%),
+    rgba(255, 255, 255, 0.64) 0%,
+    rgba(255, 255, 255, 0.18) 38%,
+    transparent 72%
+  );
+  --glass-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
 
-  --bg-main: #f3f4f7;
-  --bg-surface: rgba(255, 255, 255, 0.74);
-  --bg-surface-elevated: rgba(255, 255, 255, 0.86);
-  --bg-surface-hover: rgba(255, 255, 255, 0.94);
-  --bg-input: rgba(255, 255, 255, 0.82);
+  --bg-main: transparent;
+  --bg-app: transparent;
+  --bg-surface: rgba(255, 255, 255, 0.28);
+  --bg-surface-elevated: rgba(255, 255, 255, 0.36);
+  --bg-surface-hover: rgba(255, 255, 255, 0.48);
+  --bg-input: rgba(255, 255, 255, 0.34);
 
   --text-main: #0f172a;
-  --text-muted: #475569;
-  --text-subtle: #64748b;
+  --text-muted: #1e293b;
+  --text-subtle: #475569;
 
-  --border-subtle: rgba(255, 255, 255, 0.88);
-  --border-highlight: rgba(234, 88, 12, 0.35);
+  --border-subtle: rgba(255, 255, 255, 0.62);
+  --border-highlight: rgba(234, 88, 12, 0.45);
 
   --primary: #ea580c;
   --primary-light: #ea580c;
-  --primary-soft: rgba(234, 88, 12, 0.12);
+  --primary-soft: rgba(234, 88, 12, 0.14);
 }
 
-/* Smoked Obsidian Glass option when user toggles Dark theme inside Liquid Glass */
+/* Smoked Titanium & Glowing Orange Dark Mode Glass */
 [data-ui-style="liquid"][data-theme="dark"] {
-  --glass-bg: rgba(22, 23, 28, 0.72);
-  --glass-bg-elevated: rgba(30, 31, 38, 0.82);
-  --glass-bg-soft: rgba(18, 19, 24, 0.6);
-  --glass-border: rgba(255, 255, 255, 0.16);
-  --glass-border-subtle: rgba(255, 255, 255, 0.1);
-  --glass-shadow: 0 16px 38px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --glass-shadow-hover: 0 24px 48px -12px rgba(234, 88, 12, 0.2), 0 12px 24px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --glass-surface: linear-gradient(
+    145deg,
+    rgba(36, 40, 54, 0.44) 0%,
+    rgba(16, 18, 25, 0.26) 55%,
+    rgba(28, 30, 42, 0.36) 100%
+  );
+  --glass-surface-elevated: linear-gradient(
+    145deg,
+    rgba(46, 50, 66, 0.56) 0%,
+    rgba(22, 24, 34, 0.36) 100%
+  );
+  --glass-surface-soft: linear-gradient(
+    145deg,
+    rgba(30, 33, 45, 0.34) 0%,
+    rgba(14, 16, 22, 0.18) 100%
+  );
+  --glass-border: rgba(255, 255, 255, 0.22);
+  --glass-border-subtle: rgba(255, 255, 255, 0.14);
+  --glass-blur: blur(26px) saturate(195%) brightness(1.06);
+  --glass-blur-heavy: blur(32px) saturate(210%) brightness(1.08);
+  --glass-bevel:
+    0 20px 44px -16px rgba(0, 0, 0, 0.65),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.32),
+    inset 1px 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.4),
+    inset 0 -1px 2px rgba(234, 88, 12, 0.2);
+  --glass-bevel-hover:
+    0 26px 52px -14px rgba(234, 88, 12, 0.26),
+    0 14px 28px -10px rgba(0, 0, 0, 0.72),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.44),
+    inset 0 -1.5px 3px rgba(234, 88, 12, 0.24);
+  --glass-specular: radial-gradient(
+    360px circle at var(--gx, 50%) var(--gy, 0%),
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(251, 146, 60, 0.10) 40%,
+    transparent 72%
+  );
 
-  --bg-main: #0c0d11;
-  --bg-surface: rgba(22, 23, 28, 0.74);
-  --bg-surface-elevated: rgba(30, 31, 38, 0.84);
-  --bg-surface-hover: rgba(38, 39, 48, 0.9);
-  --bg-input: rgba(18, 19, 24, 0.8);
+  --bg-main: transparent;
+  --bg-app: transparent;
+  --bg-surface: rgba(24, 26, 36, 0.38);
+  --bg-surface-elevated: rgba(34, 37, 50, 0.48);
+  --bg-surface-hover: rgba(46, 50, 66, 0.56);
+  --bg-input: rgba(18, 20, 28, 0.44);
 
   --text-main: #f8fafc;
-  --text-muted: #cbd5e1;
-  --text-subtle: #94a3b8;
+  --text-muted: #e2e8f0;
+  --text-subtle: #cbd5e1;
 
-  --border-subtle: rgba(255, 255, 255, 0.15);
-  --border-highlight: rgba(234, 88, 12, 0.45);
+  --border-subtle: rgba(255, 255, 255, 0.2);
+  --border-highlight: rgba(234, 88, 12, 0.52);
 }
 
 [data-ui-style="liquid"] body {
-  background: linear-gradient(145deg, #ffffff 0%, #f1f3f7 52%, #e9ecf2 100%) fixed !important;
+  background: #f2f4f8 !important;
   color: var(--text-main);
 }
 
 [data-ui-style="liquid"][data-theme="dark"] body {
-  background: radial-gradient(circle at 20% 10%, #1a1514 0%, #0b0c10 55%, #07080b 100%) fixed !important;
+  background: #090b10 !important;
 }
 
 /* ==========================================================================
-   FLOWING 3D ORANGE GLASS RIBBON BACKDROP
+   WEBGL FLUID WALLPAPER & SVG OPTICAL DISPLACEMENT LAYER
    ========================================================================== */
 .liquid-glass-backdrop {
   position: fixed;
@@ -124,93 +195,38 @@
   pointer-events: none;
 }
 
-.liquid-ribbons-svg {
+.liquid-refract-defs {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.liquid-fallback-wallpaper {
   position: absolute;
-  inset: -6%;
-  width: 112%;
-  height: 112%;
-  opacity: 0.92;
+  inset: 0;
+  background:
+    radial-gradient(circle at 82% 16%, rgba(234, 88, 12, 0.34) 0%, rgba(251, 146, 60, 0.16) 36%, transparent 62%),
+    radial-gradient(circle at 14% 82%, rgba(249, 115, 22, 0.28) 0%, rgba(203, 213, 225, 0.38) 44%, transparent 72%),
+    linear-gradient(135deg, #fbfbfd 0%, #e5e9f0 48%, #f8fafc 100%);
 }
 
-[data-ui-style="liquid"][data-theme="dark"] .liquid-ribbons-svg {
-  opacity: 0.55;
+[data-ui-style="liquid"][data-theme="dark"] .liquid-fallback-wallpaper {
+  background:
+    radial-gradient(circle at 80% 18%, rgba(234, 88, 12, 0.38) 0%, rgba(249, 115, 22, 0.14) 38%, transparent 65%),
+    radial-gradient(circle at 16% 80%, rgba(148, 163, 184, 0.2) 0%, rgba(234, 88, 12, 0.14) 45%, transparent 72%),
+    linear-gradient(135deg, #07080d 0%, #141722 50%, #090b11 100%);
 }
 
-.liquid-orb {
+.liquid-webgl-canvas {
   position: absolute;
-  border-radius: 50%;
-  filter: blur(72px);
-  will-change: transform;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
-.liquid-orb-1 {
-  width: 480px;
-  height: 480px;
-  top: -120px;
-  right: -80px;
-  background: radial-gradient(circle, rgba(234, 88, 12, 0.22) 0%, rgba(251, 146, 60, 0.08) 60%, transparent 100%);
-  animation: liquidFloatSlow 22s ease-in-out infinite alternate;
-}
-
-.liquid-orb-2 {
-  width: 420px;
-  height: 420px;
-  bottom: -100px;
-  left: -80px;
-  background: radial-gradient(circle, rgba(249, 115, 22, 0.18) 0%, rgba(254, 215, 170, 0.1) 60%, transparent 100%);
-  animation: liquidFloatSlow 26s ease-in-out infinite alternate-reverse;
-}
-
-.liquid-orb-3 {
-  width: 320px;
-  height: 320px;
-  top: 42%;
-  left: 38%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.75) 0%, rgba(234, 88, 12, 0.07) 65%, transparent 100%);
-}
-
-[data-ui-style="liquid"][data-theme="dark"] .liquid-orb-3 {
-  background: radial-gradient(circle, rgba(234, 88, 12, 0.12) 0%, transparent 70%);
-}
-
-.liquid-ribbon-1 {
-  animation: liquidRibbonDriftA 24s ease-in-out infinite alternate;
-  transform-origin: center center;
-}
-
-.liquid-ribbon-2 {
-  animation: liquidRibbonDriftB 28s ease-in-out infinite alternate;
-  transform-origin: center center;
-}
-
-.liquid-ribbon-3 {
-  animation: liquidRibbonDriftA 32s ease-in-out infinite alternate-reverse;
-  transform-origin: center center;
-}
-
-@keyframes liquidFloatSlow {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(28px, 18px, 0) scale(1.05); }
-}
-
-@keyframes liquidRibbonDriftA {
-  0% { transform: translate3d(0, 0, 0); }
-  100% { transform: translate3d(-24px, 16px, 0); }
-}
-
-@keyframes liquidRibbonDriftB {
-  0% { transform: translate3d(0, 0, 0); }
-  100% { transform: translate3d(22px, -16px, 0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .liquid-orb,
-  .liquid-ribbon-layer {
-    animation: none !important;
-  }
-}
-
-/* Lift interactive layers cleanly above fixed background ribbons */
+/* Lift interactive app layers cleanly above live WebGL wallpaper */
 [data-ui-style="liquid"] .app-layout,
 [data-ui-style="liquid"] .split-login-container,
 [data-ui-style="liquid"] .main-viewport,
@@ -220,141 +236,7 @@
 }
 
 /* ==========================================================================
-   FLOATING PILL TRANSPARENT GLASS NAVIGATION BAR & GLASS SIDEBAR
-   ========================================================================== */
-[data-ui-style="liquid"] .top-header {
-  position: sticky;
-  top: 12px;
-  z-index: 60;
-  margin: 12px 20px 6px;
-  width: calc(100% - 40px);
-  max-width: calc(100% - 40px);
-  height: 60px;
-  padding: 0 16px;
-  gap: 10px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--glass-bg) !important;
-  backdrop-filter: var(--glass-blur-heavy) !important;
-  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow);
-}
-
-[data-ui-style="liquid"] .header-left-group {
-  min-width: 0;
-  flex: 1 1 140px;
-}
-
-[data-ui-style="liquid"] .header-search {
-  min-width: 100px;
-  max-width: 260px;
-}
-
-[data-ui-style="liquid"] .header-actions {
-  flex-shrink: 0;
-  gap: 8px !important;
-}
-
-[data-ui-style="liquid"] .header-search input {
-  background: rgba(255, 255, 255, 0.72) !important;
-  border: 1px solid rgba(15, 23, 42, 0.08) !important;
-  border-radius: 999px;
-}
-
-[data-ui-style="liquid"][data-theme="dark"] .header-search input {
-  background: rgba(20, 21, 28, 0.75) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-}
-
-[data-ui-style="liquid"] .header-sidebar-toggle-btn,
-[data-ui-style="liquid"] .theme-switch-header-btn,
-[data-ui-style="liquid"] .header-role-pill,
-[data-ui-style="liquid"] .view-mode-switch-pill {
-  background: var(--glass-bg-elevated) !important;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.08);
-}
-
-[data-ui-style="liquid"] .sidebar {
-  margin: 12px 0 12px 14px;
-  height: calc(100vh - 24px);
-  border-radius: 26px;
-  background: var(--glass-bg) !important;
-  backdrop-filter: var(--glass-blur-heavy) !important;
-  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow);
-}
-
-[data-ui-style="liquid"] .nav-link.active {
-  background: rgba(234, 88, 12, 0.13) !important;
-  color: #ea580c !important;
-  border-radius: 12px;
-  box-shadow: inset 3px 0 0 #ea580c;
-}
-
-[data-ui-style="liquid"] .nav-link.active .nav-link-icon {
-  color: #ea580c !important;
-}
-
-[data-ui-style="liquid"] .user-mini-card {
-  background: var(--glass-bg-soft) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 16px;
-}
-
-@media (max-width: 1024px) {
-  [data-ui-style="liquid"] .sidebar {
-    margin: 0;
-    height: 100vh;
-    border-radius: 0 24px 24px 0;
-  }
-
-  [data-ui-style="liquid"] .top-header {
-    margin: 8px 10px 4px;
-    width: calc(100% - 20px);
-    max-width: calc(100% - 20px);
-    top: 8px;
-    height: 54px;
-    padding: 0 10px;
-    gap: 6px;
-    border-radius: 18px;
-  }
-
-  [data-ui-style="liquid"] .header-search,
-  [data-ui-style="liquid"] .header-srit-wrap {
-    display: none !important;
-  }
-}
-
-[data-ui-style="liquid"] .mode-mobile .top-header {
-  margin: 8px 10px 4px;
-  width: calc(100% - 20px);
-  max-width: calc(100% - 20px);
-  border-radius: 18px;
-  padding: 0 10px;
-  gap: 6px;
-  height: 54px;
-}
-
-[data-ui-style="liquid"] .mode-mobile .header-search,
-[data-ui-style="liquid"] .mode-mobile .header-srit-wrap,
-[data-ui-style="liquid"] .mode-mobile .header-role-pill {
-  display: none !important;
-}
-
-[data-ui-style="liquid"] .mobile-bottom-nav {
-  background: var(--glass-bg-elevated) !important;
-  backdrop-filter: var(--glass-blur-heavy) !important;
-  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
-  border-top: 1px solid var(--glass-border) !important;
-}
-
-/* ==========================================================================
-   UNIVERSAL GLASS SURFACES, DASHBOARD CARDS, MODALS & FORMS
+   OPTICAL REFRACTIVE BEZEL & SPECULAR MOUSE REFLECTION MIXIN
    ========================================================================== */
 [data-ui-style="liquid"] .stic-card,
 [data-ui-style="liquid"] .dashboard-hero-card,
@@ -374,17 +256,92 @@
 [data-ui-style="liquid"] .home-spotlight-card,
 [data-ui-style="liquid"] .home-bottom-handoff,
 [data-ui-style="liquid"] .home-empty-dropzone,
+[data-ui-style="liquid"] .split-login-card,
 [data-ui-style="liquid"] .modal-card,
 [data-ui-style="liquid"] .modal-content,
+[data-ui-style="liquid"] .showcase-fullscreen-dialog,
 [data-ui-style="liquid"] .tab-container {
-  background: var(--glass-bg) !important;
+  position: relative;
+  background: var(--glass-surface) !important;
   backdrop-filter: var(--glass-blur) !important;
   -webkit-backdrop-filter: var(--glass-blur) !important;
   border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow);
+  box-shadow: var(--glass-bevel) !important;
 }
 
-/* Subtle 3D Hover Tilt & Elevation on Glass Cards (without resting blur) */
+/* Curved refractive lens edge + live mouse specular sheen (never blurs child text) */
+[data-ui-style="liquid"] .stic-card::before,
+[data-ui-style="liquid"] .dashboard-hero-card::before,
+[data-ui-style="liquid"] .dashboard-treasury-card::before,
+[data-ui-style="liquid"] .dashboard-op-card::before,
+[data-ui-style="liquid"] .dashboard-dept-card::before,
+[data-ui-style="liquid"] .dashboard-quick-btn::before,
+[data-ui-style="liquid"] .home-hero-shell::before,
+[data-ui-style="liquid"] .home-achievement-card::before,
+[data-ui-style="liquid"] .home-event-card::before,
+[data-ui-style="liquid"] .home-outcome-card::before,
+[data-ui-style="liquid"] .home-spotlight-card::before,
+[data-ui-style="liquid"] .split-login-card::before,
+[data-ui-style="liquid"] .modal-card::before,
+[data-ui-style="liquid"] .showcase-carousel-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--glass-specular);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 240ms ease;
+}
+
+/* SVG optical distortion meniscus ring strictly along the curved glass perimeter */
+[data-ui-style="liquid"] .stic-card::after,
+[data-ui-style="liquid"] .dashboard-hero-card::after,
+[data-ui-style="liquid"] .dashboard-treasury-card::after,
+[data-ui-style="liquid"] .home-hero-shell::after,
+[data-ui-style="liquid"] .split-login-card::after,
+[data-ui-style="liquid"] .showcase-carousel-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(234, 88, 12, 0.28) 38%,
+    rgba(255, 255, 255, 0.2) 68%,
+    rgba(255, 255, 255, 0.78) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: url(#ios26-liquid-refract);
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Keep card contents razor-sharp above specular/refraction pseudo-layers */
+[data-ui-style="liquid"] .stic-card > *,
+[data-ui-style="liquid"] .dashboard-hero-card > *,
+[data-ui-style="liquid"] .dashboard-treasury-card > *,
+[data-ui-style="liquid"] .dashboard-op-card > *,
+[data-ui-style="liquid"] .dashboard-dept-card > *,
+[data-ui-style="liquid"] .dashboard-quick-btn > *,
+[data-ui-style="liquid"] .home-hero-shell > *,
+[data-ui-style="liquid"] .home-achievement-card > *,
+[data-ui-style="liquid"] .home-event-card > *,
+[data-ui-style="liquid"] .home-outcome-card > *,
+[data-ui-style="liquid"] .home-spotlight-card > *,
+[data-ui-style="liquid"] .split-login-card > *,
+[data-ui-style="liquid"] .modal-card > *,
+[data-ui-style="liquid"] .showcase-carousel-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Smooth iOS Liquid Spring Hover & Press Micro-Animations */
 @media (hover: hover) {
   [data-ui-style="liquid"] .dashboard-treasury-card,
   [data-ui-style="liquid"] .dashboard-op-card,
@@ -392,8 +349,14 @@
   [data-ui-style="liquid"] .dashboard-quick-btn,
   [data-ui-style="liquid"] .home-achievement-card,
   [data-ui-style="liquid"] .home-event-card,
-  [data-ui-style="liquid"] .home-outcome-card {
-    transition: transform 240ms var(--ease-ui), box-shadow 240ms var(--ease-ui), border-color 240ms var(--ease-ui), background-color 240ms var(--ease-ui);
+  [data-ui-style="liquid"] .home-outcome-card,
+  [data-ui-style="liquid"] .official-link-card,
+  [data-ui-style="liquid"] .template-item-card {
+    transition:
+      transform 280ms var(--glass-spring),
+      box-shadow 260ms ease,
+      border-color 220ms ease,
+      background 220ms ease;
   }
 
   [data-ui-style="liquid"] .dashboard-treasury-card:hover,
@@ -402,131 +365,434 @@
   [data-ui-style="liquid"] .dashboard-quick-btn:hover,
   [data-ui-style="liquid"] .home-achievement-card:hover,
   [data-ui-style="liquid"] .home-event-card:hover,
-  [data-ui-style="liquid"] .home-outcome-card:hover {
-    transform: perspective(900px) rotateX(1.2deg) translateY(-4px);
-    border-color: rgba(234, 88, 12, 0.36) !important;
-    box-shadow: var(--glass-shadow-hover);
-    background: var(--glass-bg-elevated) !important;
+  [data-ui-style="liquid"] .home-outcome-card:hover,
+  [data-ui-style="liquid"] .official-link-card:hover,
+  [data-ui-style="liquid"] .template-item-card:hover {
+    transform: translateY(-4px) scale(1.012);
+    border-color: rgba(234, 88, 12, 0.42) !important;
+    box-shadow: var(--glass-bevel-hover) !important;
+    background: var(--glass-surface-elevated) !important;
   }
 }
 
-/* Light Orange Circular Icon Backgrounds on Dashboard Cards */
+[data-ui-style="liquid"] .dashboard-quick-btn:active,
+[data-ui-style="liquid"] .btn:active,
+[data-ui-style="liquid"] .nav-link:active {
+  transform: scale(0.975);
+}
+
+/* ==========================================================================
+   FLOATING iPHONE PILL GLASS NAVBAR & GLASS SIDEBAR
+   ========================================================================== */
+[data-ui-style="liquid"] .top-header {
+  position: sticky;
+  top: 12px;
+  z-index: 60;
+  margin: 12px 20px 6px;
+  width: calc(100% - 40px);
+  max-width: calc(100% - 40px);
+  height: 60px;
+  padding: 0 16px;
+  gap: 10px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--glass-surface-elevated) !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-bevel) !important;
+}
+
+[data-ui-style="liquid"] .header-left-group {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+[data-ui-style="liquid"] .header-search {
+  min-width: 100px;
+  max-width: 260px;
+}
+
+[data-ui-style="liquid"] .header-actions {
+  flex-shrink: 0;
+  gap: 8px !important;
+}
+
+[data-ui-style="liquid"] .header-search input {
+  background: var(--glass-surface-soft) !important;
+  backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+[data-ui-style="liquid"] .header-sidebar-toggle-btn,
+[data-ui-style="liquid"] .theme-switch-header-btn,
+[data-ui-style="liquid"] .header-role-pill,
+[data-ui-style="liquid"] .view-mode-switch-pill,
+[data-ui-style="liquid"] .ui-style-switch {
+  background: var(--glass-surface) !important;
+  backdrop-filter: blur(22px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+/* Quick Action & KPI Glass Dropdown Popovers */
+[data-ui-style="liquid"] .header-quick-dropdown,
+[data-ui-style="liquid"] .kpi-dropdown-menu {
+  background: var(--glass-surface-elevated) !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--glass-bevel-hover) !important;
+}
+
+[data-ui-style="liquid"] .header-quick-dropdown button:hover,
+[data-ui-style="liquid"] .kpi-dropdown-item:hover {
+  background: rgba(234, 88, 12, 0.12) !important;
+  color: #ea580c !important;
+}
+
+/* Frosted Glass Sidebar */
+[data-ui-style="liquid"] .sidebar {
+  margin: 12px 0 12px 14px;
+  height: calc(100vh - 24px);
+  border-radius: 26px;
+  background: var(--glass-surface) !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-bevel) !important;
+}
+
+[data-ui-style="liquid"] .nav-link {
+  border-radius: 12px;
+  transition: background 200ms ease, color 200ms ease, transform 200ms var(--glass-spring);
+}
+
+[data-ui-style="liquid"] .nav-link:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .nav-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-ui-style="liquid"] .nav-link.active {
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.2) 0%, rgba(251, 146, 60, 0.12) 100%) !important;
+  color: #ea580c !important;
+  box-shadow: inset 3px 0 0 #ea580c, inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+[data-ui-style="liquid"] .nav-link.active .nav-link-icon {
+  color: #ea580c !important;
+}
+
+[data-ui-style="liquid"] .user-mini-card {
+  background: var(--glass-surface-soft) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 18px;
+}
+
+@media (max-width: 1024px) {
+  [data-ui-style="liquid"] .sidebar {
+    margin: 0;
+    height: 100vh;
+    border-radius: 0 24px 24px 0;
+  }
+
+  [data-ui-style="liquid"] .top-header {
+    margin: 8px 10px 4px;
+    width: calc(100% - 20px);
+    max-width: calc(100% - 20px);
+    top: 8px;
+    height: 54px;
+    padding: 0 10px;
+    gap: 6px;
+    border-radius: 999px;
+  }
+
+  [data-ui-style="liquid"] .header-search,
+  [data-ui-style="liquid"] .header-srit-wrap {
+    display: none !important;
+  }
+}
+
+[data-ui-style="liquid"] .mode-mobile .top-header {
+  margin: 8px 10px 4px;
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  border-radius: 999px;
+  padding: 0 10px;
+  gap: 6px;
+  height: 54px;
+}
+
+[data-ui-style="liquid"] .mode-mobile .header-search,
+[data-ui-style="liquid"] .mode-mobile .header-srit-wrap,
+[data-ui-style="liquid"] .mode-mobile .header-role-pill {
+  display: none !important;
+}
+
+[data-ui-style="liquid"] .mobile-bottom-nav {
+  background: var(--glass-surface-elevated) !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
+  border-top: 1px solid var(--glass-border) !important;
+  box-shadow: 0 -10px 30px -10px rgba(15, 23, 42, 0.14);
+}
+
+/* ==========================================================================
+   LIGHT ORANGE CIRCULAR ICON WELLS, BUTTONS & INPUTS
+   ========================================================================== */
 [data-ui-style="liquid"] .dashboard-quick-icon,
 [data-ui-style="liquid"] .dashboard-op-card > div:first-child > div,
 [data-ui-style="liquid"] .dashboard-treasury-card > div:first-child > div:first-child > div:first-child {
   border-radius: 50% !important;
-  background: rgba(234, 88, 12, 0.12) !important;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.65), rgba(234, 88, 12, 0.16)) !important;
   color: #ea580c !important;
-  border: 1px solid rgba(234, 88, 12, 0.22);
+  border: 1px solid rgba(234, 88, 12, 0.28);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 4px 10px -4px rgba(234, 88, 12, 0.22);
 }
 
-/* Frosted Glass Inputs, Selects & Buttons */
+[data-ui-style="liquid"][data-theme="dark"] .dashboard-quick-icon,
+[data-ui-style="liquid"][data-theme="dark"] .dashboard-op-card > div:first-child > div,
+[data-ui-style="liquid"][data-theme="dark"] .dashboard-treasury-card > div:first-child > div:first-child > div:first-child {
+  background: radial-gradient(circle at 30% 30%, rgba(251, 146, 60, 0.28), rgba(234, 88, 12, 0.14)) !important;
+  color: #fb923c !important;
+}
+
+/* Frosted Glass Inputs & Selects */
 [data-ui-style="liquid"] .form-input,
 [data-ui-style="liquid"] .form-control,
 [data-ui-style="liquid"] .form-textarea,
 [data-ui-style="liquid"] .filter-select,
 [data-ui-style="liquid"] .matter-textarea {
   background: var(--bg-input) !important;
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid var(--glass-border) !important;
   color: var(--text-main) !important;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.45);
 }
 
-[data-ui-style="liquid"][data-theme="dark"] .form-input,
-[data-ui-style="liquid"][data-theme="dark"] .form-control,
-[data-ui-style="liquid"][data-theme="dark"] .form-textarea,
-[data-ui-style="liquid"][data-theme="dark"] .filter-select,
-[data-ui-style="liquid"][data-theme="dark"] .matter-textarea {
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+[data-ui-style="liquid"] select option,
+[data-ui-style="liquid"] select optgroup {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] select option,
+[data-ui-style="liquid"][data-theme="dark"] select optgroup {
+  background: #14161f;
+  color: #f8fafc;
 }
 
 [data-ui-style="liquid"] .form-input:focus,
 [data-ui-style="liquid"] .form-control:focus,
-[data-ui-style="liquid"] .form-textarea:focus {
-  border-color: #ea580c !important;
-  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.18) !important;
+[data-ui-style="liquid"] .form-textarea:focus,
+[data-ui-style="liquid"] .filter-select:focus {
+  border-color: rgba(234, 88, 12, 0.72) !important;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
 }
 
+/* Glossy Liquid Orange Primary Buttons & Glass Secondary Buttons */
 [data-ui-style="liquid"] .btn-primary {
-  background: linear-gradient(135deg, #ea580c 0%, #f97316 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(145deg, rgba(234, 88, 12, 0.92) 0%, rgba(249, 115, 22, 0.88) 100%) !important;
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
   color: #ffffff !important;
-  box-shadow: 0 8px 20px -6px rgba(234, 88, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 10px 24px -6px rgba(234, 88, 12, 0.5), inset 0 1.5px 1px rgba(255, 255, 255, 0.52);
+  transition: transform 220ms var(--glass-spring), box-shadow 220ms ease, filter 200ms ease;
+}
+
+[data-ui-style="liquid"] .btn-primary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+  box-shadow: 0 14px 30px -6px rgba(234, 88, 12, 0.58), inset 0 1.5px 1px rgba(255, 255, 255, 0.65);
 }
 
 [data-ui-style="liquid"] .btn-outline,
-[data-ui-style="liquid"] .btn-secondary {
-  background: var(--glass-bg-elevated) !important;
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--glass-border-subtle) !important;
+[data-ui-style="liquid"] .btn-secondary,
+[data-ui-style="liquid"] .btn-icon {
+  background: var(--glass-surface) !important;
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid var(--glass-border) !important;
   color: var(--text-main) !important;
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  transition: transform 220ms var(--glass-spring), border-color 200ms ease, color 200ms ease, background 200ms ease;
 }
 
-[data-ui-style="liquid"] .btn-outline:hover,
-[data-ui-style="liquid"] .btn-secondary:hover {
-  border-color: rgba(234, 88, 12, 0.45) !important;
+[data-ui-style="liquid"] .btn-outline:hover:not(:disabled),
+[data-ui-style="liquid"] .btn-secondary:hover:not(:disabled),
+[data-ui-style="liquid"] .btn-icon:hover:not(:disabled) {
+  border-color: rgba(234, 88, 12, 0.55) !important;
   color: #ea580c !important;
+  background: var(--glass-surface-elevated) !important;
+}
+
+[data-ui-style="liquid"] .split-login-submit-btn {
+  background: linear-gradient(145deg, rgba(234, 88, 12, 0.94) 0%, rgba(249, 115, 22, 0.9) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 12px 28px -6px rgba(234, 88, 12, 0.48), inset 0 1.5px 1px rgba(255, 255, 255, 0.5);
+  transition: transform 220ms var(--glass-spring), box-shadow 220ms ease;
 }
 
 /* ==========================================================================
-   LOGIN PAGE LIQUID GLASS OVERRIDES (PRESERVES HOD & CREATOR GLOW)
+   LOGIN PAGE, CHATBOT & AUTH PANELS
    ========================================================================== */
 [data-ui-style="liquid"] .split-login-container {
   background: transparent !important;
 }
 
-[data-ui-style="liquid"] .split-login-card {
-  background: var(--glass-bg-elevated) !important;
+[data-ui-style="liquid"] .split-login-left {
+  background: var(--glass-surface) !important;
   backdrop-filter: var(--glass-blur-heavy) !important;
   -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow) !important;
-  border-radius: 24px !important;
+  border-right: 1px solid var(--glass-border) !important;
+  box-shadow: 14px 0 38px -18px rgba(15, 23, 42, 0.14), inset -1px 0 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+[data-ui-style="liquid"] .split-login-card {
+  border-radius: 26px !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
 }
 
 [data-ui-style="liquid"] .login-animation-frame,
 [data-ui-style="liquid"] .split-login-right .club-studio-container {
-  background: var(--glass-bg) !important;
+  background: var(--glass-surface-soft) !important;
   backdrop-filter: var(--glass-blur) !important;
   -webkit-backdrop-filter: var(--glass-blur) !important;
   border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow) !important;
-  border-radius: 24px !important;
+  box-shadow: var(--glass-bevel) !important;
+  border-radius: 26px !important;
+}
+
+[data-ui-style="liquid"] .split-login-right .login-branding-stage {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.28) 55%,
+    rgba(248, 250, 252, 0.42) 100%
+  ) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  border-radius: 28px !important;
+  box-shadow: var(--glass-bevel) !important;
+  height: calc(100% - 28px) !important;
+  margin: 14px 8px 14px 12px;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .split-login-right .login-branding-stage {
+  background: linear-gradient(
+    145deg,
+    rgba(16, 18, 26, 0.54) 0%,
+    rgba(12, 14, 22, 0.34) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Dashboard Readability & Frosted Pill Badges in Light Mode */
+[data-ui-style="liquid"]:not([data-theme="dark"]) .badge {
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.1);
+}
+
+[data-ui-style="liquid"]:not([data-theme="dark"]) .badge-success {
+  background: rgba(236, 253, 245, 0.86) !important;
+  color: #065f46 !important;
+  border-color: rgba(5, 150, 105, 0.32) !important;
+}
+
+[data-ui-style="liquid"]:not([data-theme="dark"]) .badge-danger {
+  background: rgba(255, 241, 242, 0.86) !important;
+  color: #9f1239 !important;
+  border-color: rgba(225, 29, 72, 0.28) !important;
+}
+
+[data-ui-style="liquid"]:not([data-theme="dark"]) .badge-info {
+  background: rgba(255, 247, 237, 0.86) !important;
+  color: #9a3412 !important;
+  border-color: rgba(234, 88, 12, 0.32) !important;
+}
+
+[data-ui-style="liquid"]:not([data-theme="dark"]) .dashboard-treasury-card [style*="22c55e"] {
+  color: #065f46 !important;
+}
+
+[data-ui-style="liquid"]:not([data-theme="dark"]) .dashboard-treasury-card [style*="fb7185"] {
+  color: #be123c !important;
 }
 
 [data-ui-style="liquid"] .theme-switch-pill {
-  background: var(--glass-bg-elevated) !important;
-  backdrop-filter: blur(20px);
+  background: var(--glass-surface) !important;
+  backdrop-filter: blur(22px) saturate(190%);
   border: 1px solid var(--glass-border) !important;
-  box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--glass-bevel);
+}
+
+/* STIC-AI Floating Chat Panel */
+[data-ui-style="liquid"] .stic-ai-chat-panel {
+  background: var(--glass-surface-elevated) !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-bevel-hover) !important;
+  border-radius: 24px !important;
+}
+
+[data-ui-style="liquid"] .stic-ai-chat-header {
+  background: var(--glass-surface-soft) !important;
+  border-bottom: 1px solid var(--glass-border-subtle) !important;
+}
+
+[data-ui-style="liquid"] .stic-ai-suggestion-chip {
+  background: var(--glass-surface) !important;
+  border: 1px solid var(--glass-border) !important;
+  backdrop-filter: blur(16px);
 }
 
 /* ==========================================================================
-   PHOTO GALLERY & LARGE ROUNDED GLASS COVERFLOW CAROUSEL (SHARP PHOTOS)
+   PHOTO GALLERY & ROUNDED LIQUID GLASS COVERFLOW CAROUSEL (SHARP PHOTOS)
    ========================================================================== */
 [data-ui-style="liquid"] .showcase-carousel-shell {
+  position: relative;
   padding: 20px;
   border-radius: 28px;
-  background: var(--glass-bg-soft);
+  background: var(--glass-surface-soft);
   backdrop-filter: var(--glass-blur-heavy);
   -webkit-backdrop-filter: var(--glass-blur-heavy);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
+  box-shadow: var(--glass-bevel);
 }
 
 [data-ui-style="liquid"] .showcase-carousel-card {
-  background: var(--glass-bg-elevated);
+  position: relative;
+  background: var(--glass-surface-elevated);
+  backdrop-filter: blur(20px) saturate(185%);
+  -webkit-backdrop-filter: blur(20px) saturate(185%);
   border: 1px solid var(--glass-border);
   border-radius: 22px;
-  box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: var(--glass-bevel);
 }
 
 [data-ui-style="liquid"] .showcase-carousel-card.is-center {
-  border: 1.5px solid rgba(234, 88, 12, 0.62);
-  box-shadow: 0 22px 44px -14px rgba(234, 88, 12, 0.2), 0 14px 28px -12px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  border: 1.5px solid rgba(234, 88, 12, 0.72);
+  box-shadow:
+    0 24px 48px -14px rgba(234, 88, 12, 0.24),
+    0 14px 28px -12px rgba(15, 23, 42, 0.14),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96);
 }
 
-/* Ensure center photo is noticeably taller/elevated while keeping <img> 100% sharp (zero blur/scale) */
 [data-ui-style="liquid"] .showcase-carousel-slide.is-side {
   padding-top: 14px;
   padding-bottom: 14px;
@@ -538,14 +804,17 @@
 }
 
 [data-ui-style="liquid"] .showcase-carousel-media {
-  background: rgba(241, 243, 247, 0.65);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 [data-ui-style="liquid"][data-theme="dark"] .showcase-carousel-media {
-  background: rgba(12, 13, 17, 0.8);
+  background: rgba(12, 14, 20, 0.45);
 }
 
-[data-ui-style="liquid"] .showcase-carousel-media img {
+/* Keep photographs 100% razor-sharp with zero blur */
+[data-ui-style="liquid"] .showcase-carousel-media img,
+[data-ui-style="liquid"] .photo-gallery-item img,
+[data-ui-style="liquid"] .showcase-fullscreen-img {
   filter: none !important;
   backdrop-filter: none !important;
   transform: none !important;
@@ -557,18 +826,12 @@
 }
 
 [data-ui-style="liquid"] .showcase-carousel-arrow {
-  background: rgba(255, 255, 255, 0.78) !important;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.92) !important;
-  color: #0f172a !important;
-  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.18);
-}
-
-[data-ui-style="liquid"][data-theme="dark"] .showcase-carousel-arrow {
-  background: rgba(28, 30, 38, 0.78) !important;
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
-  color: #f8fafc !important;
+  background: var(--glass-surface-elevated) !important;
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid var(--glass-border) !important;
+  color: var(--text-main) !important;
+  box-shadow: var(--glass-bevel);
 }
 
 [data-ui-style="liquid"] .showcase-carousel-arrow:hover {
@@ -577,14 +840,15 @@
 }
 
 [data-ui-style="liquid"] .showcase-carousel-controls {
-  background: var(--glass-bg-elevated);
-  backdrop-filter: blur(20px);
+  background: var(--glass-surface);
+  backdrop-filter: blur(22px) saturate(190%);
   border: 1px solid var(--glass-border);
   border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 [data-ui-style="liquid"] .showcase-dot {
-  background: rgba(234, 88, 12, 0.25);
+  background: rgba(234, 88, 12, 0.28);
 }
 
 [data-ui-style="liquid"] .showcase-dot.active {
@@ -592,23 +856,154 @@
 }
 
 [data-ui-style="liquid"] .photo-gallery-grid {
-  padding: 18px;
+  padding: 20px;
   border-radius: 26px;
-  background: var(--glass-bg-soft);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-}
-
-/* Home Hero Floating Top Glass Bar inside HomeView */
-[data-ui-style="liquid"] .home-hero-top-bar {
-  background: var(--glass-bg-elevated);
+  background: var(--glass-surface-soft);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-bevel);
+}
+
+/* ==========================================================================
+   HOME HERO SHELL, TABLES, MODALS, ACTIVITY LOG & NOTIFICATIONS
+   ========================================================================== */
+[data-ui-style="liquid"] .home-hero-top-bar {
+  background: var(--glass-surface-elevated);
+  backdrop-filter: var(--glass-blur-heavy);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--glass-border);
   border-radius: 999px;
   padding: 8px 16px;
-  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.1);
+  box-shadow: var(--glass-bevel);
+}
+
+[data-ui-style="liquid"] .home-nav-chip,
+[data-ui-style="liquid"] .home-telemetry-item {
+  background: var(--glass-surface-elevated) !important;
+  backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+[data-ui-style="liquid"] .modal-overlay,
+[data-ui-style="liquid"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.34) !important;
+  backdrop-filter: blur(10px);
+}
+
+[data-ui-style="liquid"] .modal-header,
+[data-ui-style="liquid"] .modal-footer,
+[data-ui-style="liquid"] .card-header-bar {
+  background: transparent !important;
+  border-color: var(--glass-border-subtle) !important;
+}
+
+[data-ui-style="liquid"] .table-responsive,
+[data-ui-style="liquid"] .stic-table-wrap,
+[data-ui-style="liquid"] .activity-log-page > div:last-child {
+  background: var(--glass-surface) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  border-radius: 20px !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-bevel);
+}
+
+[data-ui-style="liquid"] .activity-log-page table,
+[data-ui-style="liquid"] .activity-log-page thead,
+[data-ui-style="liquid"] .activity-log-page tbody,
+[data-ui-style="liquid"] .activity-log-page tr {
+  background: transparent !important;
+}
+
+[data-ui-style="liquid"] .activity-log-page tbody tr {
+  border-bottom: 1px solid var(--glass-border-subtle) !important;
+}
+
+[data-ui-style="liquid"] .activity-log-page tbody tr:hover {
+  background: rgba(255, 255, 255, 0.24) !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .activity-log-page tbody tr:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+[data-ui-style="liquid"] .stic-table th,
+[data-ui-style="liquid"] .activity-log-page th {
+  background: rgba(255, 255, 255, 0.34) !important;
+  color: var(--text-main) !important;
+  border-bottom: 1px solid var(--glass-border-subtle) !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .stic-table th,
+[data-ui-style="liquid"][data-theme="dark"] .activity-log-page th {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+[data-ui-style="liquid"] .stic-table td,
+[data-ui-style="liquid"] .activity-log-page td,
+[data-ui-style="liquid"] .activity-log-page h4 {
+  background: transparent !important;
+  border-color: var(--glass-border-subtle) !important;
+  color: var(--text-main) !important;
+}
+
+[data-ui-style="liquid"] .activity-log-page td span[style*="38bdf8"] {
+  color: #0369a1 !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .activity-log-page td span[style*="38bdf8"],
+[data-ui-style="liquid"][data-theme="dark"] .activity-log-page td[style*="38bdf8"] {
+  color: #38bdf8 !important;
+}
+
+[data-ui-style="liquid"] .stic-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .stic-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+[data-ui-style="liquid"] .activity-log-page input,
+[data-ui-style="liquid"] .activity-log-page select,
+[data-ui-style="liquid"] .activity-log-page button[type="button"]:not(.btn-primary) {
+  background: var(--glass-surface) !important;
+  color: var(--text-main) !important;
+  border-color: var(--glass-border) !important;
+}
+
+/* Smooth glass framing around video/poster containers */
+[data-ui-style="liquid"] .stic-card > div[style*="050811"],
+[data-ui-style="liquid"] .modal-card div[style*="0d1624"] {
+  background: rgba(15, 23, 42, 0.14) !important;
+  backdrop-filter: blur(14px);
+  border-color: var(--glass-border-subtle) !important;
+}
+
+[data-ui-style="liquid"] .toast-message {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.84), rgba(248, 250, 252, 0.72)) !important;
+  backdrop-filter: blur(30px) saturate(210%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--glass-bevel-hover) !important;
+  color: #0f172a !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .toast-message {
+  background: linear-gradient(145deg, rgba(24, 27, 38, 0.88), rgba(14, 16, 24, 0.78)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  color: #f8fafc !important;
+}
+
+[data-ui-style="liquid"] .site-footer {
+  background: var(--glass-surface) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  border-top: 1px solid var(--glass-border) !important;
 }
 
 @media (max-width: 768px) {
@@ -621,47 +1016,6 @@
     padding: 10px;
     border-radius: 20px;
   }
-}
-
-/* Footer Glass Surface (keeps Cyan & Purple creator glows crystal clear) */
-[data-ui-style="liquid"] .site-footer {
-  background: var(--glass-bg) !important;
-  backdrop-filter: blur(22px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(165%) !important;
-  border-top: 1px solid var(--glass-border) !important;
-}
-
-[data-ui-style="liquid"] .home-nav-chip {
-  background: var(--glass-bg-elevated) !important;
-  border: 1px solid var(--glass-border-subtle) !important;
-}
-
-[data-ui-style="liquid"] .home-telemetry-item {
-  background: var(--glass-bg-elevated) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 16px;
-}
-
-[data-ui-style="liquid"] .table-responsive,
-[data-ui-style="liquid"] .stic-table-wrap {
-  background: var(--glass-bg) !important;
-  backdrop-filter: var(--glass-blur);
-  border-radius: 20px;
-  border: 1px solid var(--glass-border);
-}
-
-[data-ui-style="liquid"] .toast-message {
-  background: rgba(255, 255, 255, 0.94) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(15, 23, 42, 0.1) !important;
-  box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.18);
-  color: var(--text-main) !important;
-}
-
-[data-ui-style="liquid"][data-theme="dark"] .toast-message {
-  background: rgba(24, 25, 32, 0.94) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
 }
 
 @media (max-width: 520px) {

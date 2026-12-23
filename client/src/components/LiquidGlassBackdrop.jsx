@@ -1,78 +1,257 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+
+const VERT_SHADER = `
+  attribute vec2 a_pos;
+  void main() {
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }
+`;
+
+// Flowing organic orange, silver, and pearl-white (or obsidian/silver/orange in dark mode) WebGL liquid shader
+const FRAG_SHADER = `
+  precision mediump float;
+  uniform vec2 u_res;
+  uniform float u_time;
+  uniform vec2 u_mouse;
+  uniform float u_dark;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = rot * p * 1.9 + vec2(1.7, 9.2);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec2 uv = gl_FragCoord.xy / u_res.xy;
+    float aspect = u_res.x / max(u_res.y, 1.0);
+    vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
+
+    vec2 m = (u_mouse - 0.5) * vec2(aspect, 1.0);
+    float distMouse = length(p - m);
+    float pointerRipple = exp(-distMouse * 2.8) * 0.14;
+
+    float t = u_time * 0.18;
+    vec2 q = vec2(fbm(p * 1.6 + vec2(t, -t * 0.6)), fbm(p * 1.6 + vec2(-t * 0.5, t * 0.9)));
+    vec2 r = vec2(fbm(p * 2.1 + 1.4 * q + vec2(1.7, 9.2) + t * 0.4 + pointerRipple), fbm(p * 2.1 + 1.4 * q + vec2(8.3, 2.8) - t * 0.35));
+    float f = fbm(p * 1.55 + r * 1.15);
+
+    // Distinct flowing diagonal liquid ribbon bands (~65% pearl/silver, ~35% sculpted orange ribbons)
+    float ribbon1 = smoothstep(0.56, 0.88, sin((p.x * 2.0 + p.y * 1.25 + r.x * 2.2 + t * 0.65)) * 0.5 + 0.5);
+    float ribbon2 = smoothstep(0.42, 0.78, cos((p.x * 1.5 - p.y * 1.9 + r.y * 2.1 - t * 0.5)) * 0.5 + 0.5);
+    float caustic = pow(smoothstep(0.52, 0.90, f), 2.4);
+
+    vec3 pearl = mix(vec3(0.985, 0.988, 0.996), vec3(0.89, 0.91, 0.945), smoothstep(0.15, 0.85, f));
+    vec3 silver = vec3(0.81, 0.84, 0.89);
+    vec3 vibrantOrange = vec3(0.918, 0.345, 0.047); // #ea580c
+    vec3 warmAmber = vec3(0.988, 0.59, 0.28);
+
+    vec3 lightCol = mix(pearl, silver, ribbon2 * 0.62);
+    lightCol = mix(lightCol, warmAmber, ribbon1 * 0.52);
+    lightCol = mix(lightCol, vibrantOrange, smoothstep(0.68, 0.96, ribbon1 * 0.88 + caustic * 0.25) * 0.82);
+    lightCol += vec3(1.0, 0.995, 0.98) * pow(caustic, 1.5) * 0.22;
+    lightCol += vec3(1.0, 0.90, 0.82) * pointerRipple * 0.85;
+
+    // Dark mode obsidian titanium + liquid silver + glowing orange glass waves
+    vec3 obsidian = mix(vec3(0.04, 0.047, 0.07), vec3(0.12, 0.135, 0.18), smoothstep(0.2, 0.85, f));
+    vec3 darkSilver = vec3(0.32, 0.35, 0.43);
+    vec3 darkCol = mix(obsidian, darkSilver, ribbon2 * 0.45);
+    darkCol = mix(darkCol, vibrantOrange * 0.95, ribbon1 * 0.58);
+    darkCol = mix(darkCol, warmAmber, smoothstep(0.68, 0.98, ribbon1 + caustic * 0.4) * 0.52);
+    darkCol += vec3(1.0, 0.55, 0.25) * pointerRipple * 0.7;
+
+    vec3 finalCol = mix(lightCol, darkCol, u_dark);
+    gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+  }
+`;
+
+const INTERACTIVE_SELECTOR = [
+  '.stic-card',
+  '.dashboard-hero-card',
+  '.dashboard-treasury-card',
+  '.dashboard-op-card',
+  '.dashboard-dept-card',
+  '.dashboard-quick-btn',
+  '.home-hero-shell',
+  '.home-achievement-card',
+  '.home-event-card',
+  '.home-outcome-card',
+  '.home-spotlight-card',
+  '.home-bottom-handoff',
+  '.showcase-carousel-shell',
+  '.showcase-carousel-card',
+  '.split-login-card',
+  '.top-header',
+  '.modal-card',
+  '.btn-primary',
+  '.stic-ai-chat-panel'
+].join(',');
 
 /**
- * Flowing 3D translucent orange & pearl glass ribbons rendered behind UI surfaces
- * when Liquid Glass mode is active. Uses GPU-friendly layers and reduced-motion support.
+ * Apple iOS 26 Liquid Glass Backdrop:
+ * 1) Real-time WebGL flowing orange, silver & pearl-white liquid wallpaper
+ * 2) Hidden SVG optical refraction displacement filter (#ios26-liquid-refract)
+ * 3) Live mouse specular tracking (--gx, --gy on glass elements + shader u_mouse)
  */
-export default function LiquidGlassBackdrop() {
+export default function LiquidGlassBackdrop({ theme = 'light' }) {
+  const canvasRef = useRef(null);
+  const mouseRef = useRef({ x: 0.5, y: 0.45, targetX: 0.5, targetY: 0.45 });
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+
+  // Global lightweight pointer specular reflection tracker
+  useEffect(() => {
+    let rafId = null;
+    let lastEvent = null;
+
+    const flushPointer = () => {
+      rafId = null;
+      if (!lastEvent) return;
+      const e = lastEvent;
+      const vw = Math.max(window.innerWidth, 1);
+      const vh = Math.max(window.innerHeight, 1);
+      mouseRef.current.targetX = e.clientX / vw;
+      mouseRef.current.targetY = 1.0 - e.clientY / vh;
+
+      const card = e.target?.closest?.(INTERACTIVE_SELECTOR);
+      if (card) {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--gx', `${Math.round(e.clientX - rect.left)}px`);
+        card.style.setProperty('--gy', `${Math.round(e.clientY - rect.top)}px`);
+      }
+    };
+
+    const onPointerMove = (e) => {
+      lastEvent = e;
+      if (!rafId) rafId = requestAnimationFrame(flushPointer);
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  // WebGL Fluid Shader Loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: true, powerPreference: 'low-power' });
+    if (!gl) return undefined;
+
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+
+    const vs = compile(gl.VERTEX_SHADER, VERT_SHADER);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAG_SHADER);
+    if (!vs || !fs) return undefined;
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return undefined;
+
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    const locPos = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(locPos);
+    gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
+
+    const locRes = gl.getUniformLocation(prog, 'u_res');
+    const locTime = gl.getUniformLocation(prog, 'u_time');
+    const locMouse = gl.getUniformLocation(prog, 'u_mouse');
+    const locDark = gl.getUniformLocation(prog, 'u_dark');
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr * 0.65));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr * 0.65));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const start = performance.now();
+    let frameId = null;
+
+    const renderFrame = (now) => {
+      const m = mouseRef.current;
+      m.x += (m.targetX - m.x) * 0.08;
+      m.y += (m.targetY - m.y) * 0.08;
+
+      gl.uniform2f(locRes, canvas.width, canvas.height);
+      gl.uniform1f(locTime, reduceMotion ? 2.4 : (now - start) / 1000);
+      gl.uniform2f(locMouse, m.x, m.y);
+      gl.uniform1f(locDark, themeRef.current === 'dark' ? 1.0 : 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      if (!reduceMotion) {
+        frameId = requestAnimationFrame(renderFrame);
+      }
+    };
+
+    frameId = requestAnimationFrame(renderFrame);
+
+    return () => {
+      window.removeEventListener('resize', resize);
+      if (frameId) cancelAnimationFrame(frameId);
+    };
+  }, []);
+
   return (
     <div className="liquid-glass-backdrop" aria-hidden="true">
-      <div className="liquid-orb liquid-orb-1" />
-      <div className="liquid-orb liquid-orb-2" />
-      <div className="liquid-orb liquid-orb-3" />
-
-      <svg
-        className="liquid-ribbons-svg"
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="xMidYMid slice"
-      >
+      {/* SVG Fallback + Optical Lens Refraction Displacement Filter */}
+      <svg className="liquid-refract-defs" width="0" height="0" aria-hidden="true">
         <defs>
-          <linearGradient id="sticRibbonOrangeA" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ea580c" stopOpacity="0.34" />
-            <stop offset="45%" stopColor="#fb923c" stopOpacity="0.22" />
-            <stop offset="80%" stopColor="#fed7aa" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.16" />
-          </linearGradient>
-
-          <linearGradient id="sticRibbonOrangeB" x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#f97316" stopOpacity="0.28" />
-            <stop offset="50%" stopColor="#ea580c" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#ffedd5" stopOpacity="0.3" />
-          </linearGradient>
-
-          <linearGradient id="sticRibbonHighlight" x1="0%" y1="50%" x2="100%" y2="50%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.05" />
-            <stop offset="50%" stopColor="#ffffff" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.08" />
-          </linearGradient>
+          <filter id="ios26-liquid-refract" x="-12%" y="-12%" width="124%" height="124%" colorInterpolationFilters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.014 0.019" numOctaves="2" seed="11" result="noise" />
+            <feGaussianBlur in="noise" stdDeviation="2.6" result="smoothNoise" />
+            <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="16" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
         </defs>
-
-        {/* Primary Flowing Upper 3D Glass Ribbon */}
-        <g className="liquid-ribbon-layer liquid-ribbon-1">
-          <path
-            d="M-120,210 C180,60 440,320 760,180 C1060,50 1280,220 1560,90 L1560,235 C1280,350 1050,190 760,315 C440,455 170,200 -120,340 Z"
-            fill="url(#sticRibbonOrangeA)"
-          />
-          <path
-            d="M-120,210 C180,60 440,320 760,180 C1060,50 1280,220 1560,90"
-            fill="none"
-            stroke="url(#sticRibbonHighlight)"
-            strokeWidth="2.5"
-          />
-        </g>
-
-        {/* Secondary Cross-Sweeping Mid-Canvas Ribbon */}
-        <g className="liquid-ribbon-layer liquid-ribbon-2">
-          <path
-            d="M-160,640 C160,460 460,720 820,560 C1140,415 1320,610 1580,470 L1580,615 C1320,745 1130,555 820,695 C460,855 160,605 -160,775 Z"
-            fill="url(#sticRibbonOrangeB)"
-          />
-          <path
-            d="M-160,640 C160,460 460,720 820,560 C1140,415 1320,610 1580,470"
-            fill="none"
-            stroke="url(#sticRibbonHighlight)"
-            strokeWidth="2"
-          />
-        </g>
-
-        {/* Tertiary Lower Pearl-Orange Specular Wave */}
-        <g className="liquid-ribbon-layer liquid-ribbon-3">
-          <path
-            d="M120,960 C420,740 720,860 1040,710 C1240,615 1410,670 1560,590 L1560,715 C1400,790 1240,735 1040,825 C730,965 440,855 180,990 Z"
-            fill="url(#sticRibbonOrangeA)"
-          />
-        </g>
       </svg>
+
+      {/* CSS/SVG Fallback Gradient Wallpaper */}
+      <div className="liquid-fallback-wallpaper" />
+
+      {/* Real-time WebGL Abstract Orange, Silver & Pearl-White Liquid Wallpaper */}
+      <canvas ref={canvasRef} className="liquid-webgl-canvas" />
     </div>
   );
 }

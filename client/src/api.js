@@ -2188,6 +2188,92 @@ export const api = {
       method: 'POST',
       body: formData
     }),
+  inspectTemplatePdf: (formData) =>
+    request('/ai/inspect-pdf', {
+      method: 'POST',
+      body: formData
+    }),
+  getEventAiNotes: ({ contextKey = '', draftId = null, programId = null } = {}) => {
+    const qs = new URLSearchParams();
+    if (contextKey) qs.set('context_key', contextKey);
+    if (draftId) qs.set('draft_id', String(draftId));
+    if (programId && String(programId) !== '__general__') qs.set('program_id', String(programId));
+    return request(`/ai/event-notes?${qs.toString()}`);
+  },
+  saveEventAiNotes: (payload) =>
+    request('/ai/event-notes', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  generateBriefReportStream: async (payload, onEvent) => {
+    const token = authState.getToken();
+    const res = await fetch(`${API_BASE}/ai/generate-brief-report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      let msg = `Brief Report generation failed (${res.status}).`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.message) msg = errJson.message;
+      } catch {}
+      throw new Error(msg);
+    }
+    const reader = res.body?.getReader?.();
+    if (!reader) {
+      throw new Error('Streaming response not supported by browser.');
+    }
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalData = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let evt;
+          try {
+            evt = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (evt.error) {
+            throw new Error(evt.error);
+          }
+          if (typeof onEvent === 'function') onEvent(evt);
+          if (evt.done && evt.data) {
+            finalData = evt.data;
+          }
+        }
+      }
+      if (done) break;
+    }
+
+    if (buffer.trim()) {
+      try {
+        const evt = JSON.parse(buffer.trim());
+        if (evt.error) throw new Error(evt.error);
+        if (typeof onEvent === 'function') onEvent(evt);
+        if (evt.done && evt.data) finalData = evt.data;
+      } catch (e) {
+        if (e instanceof Error && e.message && !e.message.includes('JSON')) throw e;
+      }
+    }
+
+    if (!finalData) {
+      throw new Error('STIC AI did not finish generating the Brief Report. Please try again.');
+    }
+    return finalData;
+  },
   exportEventReport: (payload) =>
     request('/ai/export-event-report', {
       method: 'POST',

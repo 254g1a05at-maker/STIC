@@ -1726,7 +1726,7 @@ STRICT PRESERVATION & NON-FABRICATION RULES:
           userPrompt,
           imageInputs: attachedImages,
           jsonMode: true,
-          maxTokens: 1800,
+          maxTokens: 3500,
           temperature: 0.25
         });
       } catch (aiErr) {
@@ -1795,6 +1795,43 @@ STRICT PRESERVATION & NON-FABRICATION RULES:
   }
 );
 
+// POST /api/ai/inspect-pdf — Read uploaded multipage PDF page count & dimensions for lossless preservation
+router.post('/inspect-pdf', requireAuth, upload.single('pdf'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No PDF file uploaded.' });
+    }
+    const buf = fs.readFileSync(req.file.path);
+    const loadedPdf = await PDFDocument.load(buf, { ignoreEncryption: true });
+    const pages = loadedPdf.getPages();
+    const pageSizes = pages.map((pg) => {
+      const sz = pg.getSize();
+      return { width: sz.width || 595.28, height: sz.height || 841.89 };
+    });
+    const dataUrl = `data:application/pdf;base64,${buf.toString('base64')}`;
+    const pageTexts = pages.map((_, idx) => `Attached PDF page ${idx + 1} of ${pages.length}`);
+    cleanupRequestFiles(req);
+    return res.json({
+      success: true,
+      data: {
+        id: `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: req.file.originalname || 'attached_document.pdf',
+        pageCount: pages.length,
+        pageSizes,
+        pageTexts,
+        dataUrl
+      }
+    });
+  } catch (err) {
+    cleanupRequestFiles(req);
+    console.error('[INSPECT PDF ERROR]', err);
+    return res.status(400).json({
+      success: false,
+      message: err.message || 'Unable to parse uploaded PDF document.'
+    });
+  }
+});
+
 // POST /api/ai/export-event-report — Compile faithful A4 PDF or editable Word (.docx)
 router.post('/export-event-report', requireAuth, async (req, res) => {
   try {
@@ -1819,7 +1856,7 @@ router.post('/export-event-report', requireAuth, async (req, res) => {
     logActivity(req, {
       department: 'Content & Documentation',
       action: 'Generated',
-      change: `Exported 6-Page Event Report "${mergedData.title || 'STIC Event Report'}" (${cleanFormat.toUpperCase()})`
+      change: `Exported Dynamic Event Report "${mergedData.title || 'STIC Event Report'}" (${cleanFormat.toUpperCase()})`
     });
 
     return res.json({
@@ -1839,6 +1876,421 @@ router.post('/export-event-report', requireAuth, async (req, res) => {
       success: false,
       message: err.message || 'Failed to export Event Report.'
     });
+  }
+});
+
+// ============================================================
+// STIC AI – ISOLATED EVENT NOTES STORAGE & MULTIMODAL BRIEF GENERATOR
+// ============================================================
+
+function resolveNotesContextKey({ context_key, draft_id, program_id }) {
+  const cleanKey = String(context_key || '').trim();
+  if (cleanKey) return cleanKey;
+  if (draft_id && Number(draft_id) > 0) return `draft:${Number(draft_id)}`;
+  if (program_id && String(program_id) !== '__general__' && Number(program_id) > 0) {
+    return `program:${Number(program_id)}`;
+  }
+  return '';
+}
+
+function stripHtmlPlainText(html) {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractVisionImageListFromReport(reportData = {}) {
+  const out = [];
+  const seen = new Set();
+
+  const pushSrc = (src, tagLabel) => {
+    if (!src || typeof src !== 'string' || seen.has(src)) return;
+    seen.add(src);
+    const trimmed = src.trim();
+    if (trimmed.startsWith('data:image/')) {
+      const m = trimmed.match(/^data:image\/([a-zA-Z0-9+]+);base64,([\s\S]+)$/);
+      if (!m) return;
+      const ext = m[1].toLowerCase().replace('jpeg', 'jpg');
+      if (!['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return;
+      out.push({ label: tagLabel, ext, buffer: Buffer.from(m[2], 'base64') });
+    } else if (trimmed.startsWith('/uploads/')) {
+      const rel = trimmed.replace(/^\/uploads\//, '');
+      const abs = path.join(__dirname, '..', '..', 'uploads', rel);
+      if (fs.existsSync(abs)) {
+        const ext = (path.extname(abs).replace('.', '').toLowerCase() || 'png').replace('jpeg', 'jpg');
+        if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+          out.push({ label: tagLabel, ext, buffer: fs.readFileSync(abs) });
+        }
+      }
+    }
+  };
+
+  (Array.isArray(reportData.eventPictures) ? reportData.eventPictures : []).forEach((pic, idx) => {
+    if (pic?.imageDataUrl) {
+      pushSrc(pic.imageDataUrl, `Event Photograph Fig 1.${idx + 1}${pic.caption ? ` (${pic.caption})` : ''}`);
+    }
+  });
+
+  const htmlSources = [
+    { key: 'eventFlyerHtml', label: 'Event Flyer Image' },
+    { key: 'permissionLetterHtml', label: 'Permission Letter Image' },
+    { key: 'feedbackFormHtml', label: 'Feedback Screenshot' },
+    { key: 'briefReportHtml', label: 'Brief Report Attached Image' }
+  ];
+  for (const srcItem of htmlSources) {
+    const html = String(reportData[srcItem.key] || '');
+    const imgRe = /<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi;
+    let m;
+    while ((m = imgRe.exec(html)) !== null) {
+      pushSrc(m[1], srcItem.label);
+    }
+  }
+  return out;
+}
+
+// GET /api/ai/event-notes — Retrieve saved Event Notes strictly isolated per context/draft/program
+router.get('/event-notes', requireAuth, async (req, res) => {
+  try {
+    const contextKey = resolveNotesContextKey({
+      context_key: req.query.context_key,
+      draft_id: req.query.draft_id,
+      program_id: req.query.program_id
+    });
+    if (!contextKey) {
+      return res.json({ success: true, data: { context_key: '', notes_text: '', updated_at: null } });
+    }
+
+    let row = await db.prepare('SELECT * FROM stic_event_ai_notes WHERE context_key = ?').get(contextKey);
+    if (!row && req.query.draft_id && Number(req.query.draft_id) > 0) {
+      row = await db
+        .prepare('SELECT * FROM stic_event_ai_notes WHERE draft_id = ? ORDER BY updated_at DESC LIMIT 1')
+        .get(Number(req.query.draft_id));
+    }
+
+    return res.json({
+      success: true,
+      data: row
+        ? {
+            context_key: row.context_key,
+            draft_id: row.draft_id,
+            program_id: row.program_id,
+            event_title: row.event_title,
+            notes_text: row.notes_text || '',
+            last_generated_brief: row.last_generated_brief || '',
+            updated_at: row.updated_at
+          }
+        : {
+            context_key: contextKey,
+            notes_text: '',
+            last_generated_brief: '',
+            updated_at: null
+          }
+    });
+  } catch (err) {
+    console.error('[GET EVENT NOTES ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve saved STIC AI event notes.' });
+  }
+});
+
+// POST /api/ai/event-notes — Save Event Notes permanently into DB isolated per event/document context
+router.post('/event-notes', requireAuth, async (req, res) => {
+  try {
+    const {
+      context_key,
+      draft_id = null,
+      program_id = null,
+      event_title = '',
+      notes_text = ''
+    } = req.body || {};
+
+    const cleanKey = resolveNotesContextKey({ context_key, draft_id, program_id });
+    if (!cleanKey) {
+      return res.status(400).json({ success: false, message: 'Missing event context identifier for saving STIC AI notes.' });
+    }
+
+    const cleanDraftId = draft_id && Number(draft_id) > 0 ? Number(draft_id) : null;
+    const cleanProgId = program_id && String(program_id) !== '__general__' && Number(program_id) > 0 ? Number(program_id) : null;
+    const cleanTitle = String(event_title || '').trim();
+    const cleanNotes = String(notes_text || '');
+    const userLabel = req.user?.username || 'admin';
+    const nowIso = new Date().toISOString();
+
+    const existing = await db.prepare('SELECT id FROM stic_event_ai_notes WHERE context_key = ?').get(cleanKey);
+    if (existing) {
+      await db
+        .prepare(`
+          UPDATE stic_event_ai_notes SET
+            draft_id = COALESCE(?, draft_id),
+            program_id = COALESCE(?, program_id),
+            event_title = ?,
+            notes_text = ?,
+            updated_by = ?,
+            updated_at = ?
+          WHERE context_key = ?
+        `)
+        .run(cleanDraftId, cleanProgId, cleanTitle, cleanNotes, userLabel, nowIso, cleanKey);
+    } else {
+      await db
+        .prepare(`
+          INSERT INTO stic_event_ai_notes (
+            context_key, draft_id, program_id, event_title, notes_text, updated_by, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(cleanKey, cleanDraftId, cleanProgId, cleanTitle, cleanNotes, userLabel, nowIso);
+    }
+
+    return res.json({
+      success: true,
+      message: 'Saved event notes cleanly to STIC AI.',
+      data: {
+        context_key: cleanKey,
+        draft_id: cleanDraftId,
+        program_id: cleanProgId,
+        event_title: cleanTitle,
+        notes_text: cleanNotes,
+        updated_at: nowIso
+      }
+    });
+  } catch (err) {
+    console.error('[SAVE EVENT NOTES ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to save STIC AI event notes.' });
+  }
+});
+
+// POST /api/ai/generate-brief-report — NDJSON streaming multimodal Brief Report generator
+router.post('/generate-brief-report', requireAuth, async (req, res) => {
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+
+  const emitLine = (obj) => {
+    try {
+      res.write(`${JSON.stringify(obj)}\n`);
+    } catch {
+      // client closed stream
+    }
+  };
+
+  try {
+    const {
+      context_key = '',
+      draft_id = null,
+      program_id = null,
+      live_notes = '',
+      reportData = {},
+      outcomeMapping = null
+    } = req.body || {};
+
+    // STEP 1: Reading template information
+    const normalizedMap = normalizeOutcomeMapping(outcomeMapping || reportData.outcomeMapping);
+    const selectedOutcomeSummary = formatOutcomeMappingLines(normalizedMap);
+    const templateMeta = {
+      title: String(reportData.title || '').trim(),
+      eventType: String(reportData.eventType || '').trim(),
+      dates: String(reportData.dates || '').trim(),
+      organizedBy: String(reportData.organizedBy || 'CSE-STIC, Department of CSE').trim(),
+      targetAudience: String(reportData.targetAudience || '').trim(),
+      coordinators: String(reportData.coordinators || '').trim(),
+      professionalBodies: String(reportData.professionalBodies || '').trim(),
+      outcomes: Array.isArray(reportData.outcomes) ? reportData.outcomes.filter((o) => String(o || '').trim()) : []
+    };
+    emitLine({ step: 'read_template', status: 'done' });
+
+    // STEP 2: Retrieving saved event notes
+    const cleanKey = resolveNotesContextKey({ context_key, draft_id, program_id });
+    let savedNotesText = '';
+    if (cleanKey) {
+      const noteRow = await db.prepare('SELECT notes_text FROM stic_event_ai_notes WHERE context_key = ?').get(cleanKey);
+      if (noteRow?.notes_text) savedNotesText = String(noteRow.notes_text);
+    }
+    const primaryEventNotes = String(live_notes || '').trim() || savedNotesText.trim();
+    emitLine({ step: 'retrieve_notes', status: 'done', hasNotes: Boolean(primaryEventNotes) });
+
+    // STEP 3: Analyzing uploaded photographs & flyer/document images via multimodal Vision + OCR
+    const allImages = extractVisionImageListFromReport(reportData);
+    let visionInsights = [];
+    if (allImages.length > 0) {
+      const chunks = [];
+      for (let i = 0; i < allImages.length; i += 3) {
+        chunks.push(allImages.slice(i, i + 3));
+      }
+      for (let cIdx = 0; cIdx < chunks.length && cIdx < 2; cIdx++) {
+        const chunk = chunks[cIdx];
+        try {
+          const visResult = await callChatGpt({
+            systemPrompt: `You are inspecting uploaded event photographs, flyers, banners, or scanned documents for SRIT CSE-STIC.
+Read ALL visible text (OCR) including event titles, dates, venues, speaker/guest names, awards, schedules, student participation scenes, and activities shown in these images.
+Strictly report ONLY what is clearly visible in the images without guessing unreadable details. Return JSON: {"summary": "<concise factual visual & OCR summary>"}`,
+            userPrompt: `Attached image labels:\n${chunk.map((im, idx) => `${idx + 1}. ${im.label}`).join('\n')}\nExtract visible details cleanly.`,
+            imageInputs: chunk,
+            jsonMode: true,
+            maxTokens: 700,
+            temperature: 0.15
+          });
+          if (visResult?.summary) visionInsights.push(visResult.summary);
+        } catch (visErr) {
+          if (visErr.code === 'AI_UNAVAILABLE' || visErr.code === 'INVALID_API_KEY') throw visErr;
+          visionInsights.push(`Visual files attached (${chunk.map((c) => c.label).join(', ')}).`);
+        }
+      }
+    }
+    emitLine({ step: 'analyze_photos', status: 'done', imageCount: allImages.length });
+
+    // STEP 4: Extracting document information (Permission Letter, Flyers, Feedback, PDFs)
+    const docExtracts = {
+      permissionLetter: stripHtmlPlainText(reportData.permissionLetterHtml),
+      eventFlyer: stripHtmlPlainText(reportData.eventFlyerHtml),
+      feedbackForm: stripHtmlPlainText(reportData.feedbackFormHtml),
+      attachedPdfs: [
+        ...(reportData.permissionPdfs || []),
+        ...(reportData.flyerPdfs || []),
+        ...(reportData.feedbackPdfs || []),
+        ...(reportData.briefPdfs || [])
+      ].map((p) => ({
+        name: p.name,
+        pages: p.pageCount || 1,
+        textPreview: Array.isArray(p.pageTexts) ? p.pageTexts.filter(Boolean).join(' ') : ''
+      })),
+      manualBriefBeforeGeneration: stripHtmlPlainText(reportData.briefReportHtml)
+    };
+    emitLine({ step: 'extract_docs', status: 'done' });
+
+    // Require at least minimal source data (notes OR template fields OR images OR docs)
+    const hasAnyEvidence =
+      Boolean(primaryEventNotes) ||
+      Boolean(templateMeta.title) ||
+      allImages.length > 0 ||
+      Boolean(docExtracts.permissionLetter || docExtracts.eventFlyer || docExtracts.feedbackForm || docExtracts.manualBriefBeforeGeneration);
+
+    if (!hasAnyEvidence) {
+      emitLine({
+        error: 'Please fill in Event details, upload photographs/documents, or save Event Notes before generating the Brief Report.'
+      });
+      res.end();
+      return;
+    }
+
+    // STEP 5: Generating professional academic Brief Report (150-250 words, 2-4 paragraphs)
+    const genSystemPrompt = `You are "STIC AI", the academic event documentation assistant for CSE-STIC (Sustainable Technology & Innovation Club) at Srinivasa Ramanujan Institute of Technology (SRIT Autonomous).
+
+TASK:
+Write ONLY the "Brief Report on the Event" section in formal, clear, grammatically accurate academic English using ALL supplied template information, Event Notes, uploaded image/OCR visual analyses, and document extracts.
+
+CRITICAL RULES:
+1. Primary Guidance: Treat "Event Notes" as the primary source of truth for what actually happened during the event. Note that Event Notes may be written in English, Telugu (తెలుగు), or Telugu-English mixed language (Tenglish) — accurately understand and translate all Telugu / Tenglish details into crisp formal academic English.
+2. Length & Structure: Write approximately 150 to 250 words organized cleanly into 2 to 4 cohesive paragraphs covering whichever of the following are supported by the supplied facts:
+   - Introduction and purpose of the event
+   - Event organization (organizer, coordinators, professional bodies)
+   - Activities conducted & key highlights
+   - Student participation & learning experiences
+   - Achievements, feedback insights & outcomes
+   - Conclusion
+3. STRICT NON-FABRICATION: NEVER invent participant counts, speaker/guest names, dates, venues, awards, activities, or outcomes that are NOT present in the supplied template fields, notes, documents, or OCR image analysis.
+4. No fluff: Avoid generic AI clichés ("testament to excellence", "resounding success", "pivotal milestone"), filler phrases, or repetitive padding.
+5. Conflict Check: If two supplied inputs directly contradict each other (e.g., Date in template says X while Event Notes or Flyer OCR says Y), pick the more explicit/Event Notes detail or present clearly and list the conflict in "conflicts".
+
+Return STRICT JSON ONLY:
+{
+  "paragraphs": ["<Paragraph 1>", "<Paragraph 2>", ...],
+  "conflicts": ["<optional short description of any conflicting date/count/detail for user review>"],
+  "notesTranslated": <true if Telugu or Telugu-English text was interpreted, else false>
+}`;
+
+    const genUserPrompt = [
+      `TEMPLATE FIELDS:\n${JSON.stringify(templateMeta, null, 2)}`,
+      selectedOutcomeSummary.length > 0 ? `SELECTED OUTCOME MAPPING:\n${selectedOutcomeSummary.join('\n')}` : '',
+      `PRIMARY EVENT NOTES (English / Telugu / Tenglish):\n${primaryEventNotes || '(None saved in right-side Event Notes)'}`,
+      visionInsights.length > 0 ? `VISION & OCR ANALYSIS OF UPLOADED PHOTOGRAPHS / FLYERS / SCANS (${allImages.length} images):\n${visionInsights.join('\n\n')}` : 'VISION & OCR IMAGES: None uploaded',
+      `DOCUMENT SECTIONS TEXT:\n${JSON.stringify(docExtracts, null, 2)}`
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const aiResponse = await callChatGpt({
+      systemPrompt: genSystemPrompt,
+      userPrompt: genUserPrompt,
+      jsonMode: true,
+      maxTokens: 1600,
+      temperature: 0.25
+    });
+
+    const paragraphs = Array.isArray(aiResponse?.paragraphs)
+      ? aiResponse.paragraphs.map((p) => String(p || '').trim()).filter(Boolean)
+      : [];
+
+    if (paragraphs.length === 0) {
+      throw new Error('STIC AI did not return structured report paragraphs. Please add more event details and try again.');
+    }
+
+    const conflicts = Array.isArray(aiResponse?.conflicts)
+      ? aiResponse.conflicts.map((c) => String(c || '').trim()).filter(Boolean)
+      : [];
+
+    const briefHtml = paragraphs
+      .map((p) => `<p style="text-align: justify;">${escapeXml(p)}</p>`)
+      .join('');
+    const wordCount = paragraphs
+      .join(' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+    if (cleanKey) {
+      const existingRow = await db.prepare('SELECT id FROM stic_event_ai_notes WHERE context_key = ?').get(cleanKey);
+      const nowIso = new Date().toISOString();
+      if (existingRow) {
+        await db
+          .prepare('UPDATE stic_event_ai_notes SET last_generated_brief = ?, updated_at = ? WHERE context_key = ?')
+          .run(briefHtml, nowIso, cleanKey);
+      } else {
+        await db
+          .prepare(
+            'INSERT INTO stic_event_ai_notes (context_key, draft_id, program_id, event_title, notes_text, last_generated_brief, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          )
+          .run(
+            cleanKey,
+            draft_id ? Number(draft_id) : null,
+            program_id && program_id !== '__general__' ? Number(program_id) : null,
+            templateMeta.title,
+            primaryEventNotes,
+            briefHtml,
+            req.user?.username || 'admin',
+            nowIso
+          );
+      }
+    }
+
+    emitLine({ step: 'generate_report', status: 'done', wordCount });
+    emitLine({
+      done: true,
+      data: {
+        paragraphs,
+        briefHtml,
+        conflicts,
+        wordCount,
+        notesTranslated: Boolean(aiResponse?.notesTranslated)
+      }
+    });
+
+    logActivity(req, {
+      department: 'Content & Documentation',
+      action: 'AI Generated',
+      change: `Generated Brief Report (${wordCount} words) via STIC AI for "${templateMeta.title || 'Event Report'}"`
+    });
+    res.end();
+  } catch (err) {
+    console.error('[GENERATE BRIEF REPORT ERROR]', err);
+    emitLine({
+      error: err.message || 'STIC AI failed to generate the Brief Report. Please verify AI service configuration and try again.'
+    });
+    res.end();
   }
 });
 

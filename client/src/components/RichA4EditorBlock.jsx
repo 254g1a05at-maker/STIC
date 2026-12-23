@@ -6,13 +6,16 @@ import {
   ArrowUp,
   ArrowDown,
   RefreshCw,
-  Trash2
+  Trash2,
+  FileText,
+  FileUp
 } from 'lucide-react';
+import { api } from '../api';
 import { normalizeImageFileToDataUrl } from '../utils/eventReportTemplateDefaults';
 
 /**
  * Editable A4 content area supporting direct typing, formatting commands,
- * Ctrl+V screenshot paste, drag-and-drop image insertion at cursor,
+ * Ctrl+V screenshot paste, drag-and-drop images/PDFs, table insertion,
  * and inline image resize / reposition / replace / delete.
  */
 export default function RichA4EditorBlock({
@@ -20,14 +23,17 @@ export default function RichA4EditorBlock({
   html,
   syncVersion = 0,
   onChange,
+  pdfAttachments = [],
+  onPdfAttachmentsChange,
   onActiveEditor,
-  placeholder = 'Click here and start typing, paste screenshots (Ctrl+V), or drag & drop images...',
+  placeholder = 'Click here and start typing, paste screenshots (Ctrl+V), or drag & drop images / PDFs...',
   printableHeightPx = 470,
   onOverflowPagesChange,
   onToast
 }) {
   const editorRef = useRef(null);
   const replaceInputRef = useRef(null);
+  const pdfAttachInputRef = useRef(null);
   const savedRangeRef = useRef(null);
   const selectedImgWrapRef = useRef(null);
   const lastMeasuredPagesRef = useRef(1);
@@ -35,6 +41,7 @@ export default function RichA4EditorBlock({
   const [selectedImgState, setSelectedImgState] = useState(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [overflowPages, setOverflowPages] = useState(1);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
 
   const measureOverflow = () => {
     const el = editorRef.current;
@@ -90,7 +97,7 @@ export default function RichA4EditorBlock({
 
     for (const file of imgFiles) {
       try {
-        const { dataUrl, name } = await normalizeImageFileToDataUrl(file);
+        const { dataUrl, width, height, name } = await normalizeImageFileToDataUrl(file);
         const wrapper = document.createElement('div');
         wrapper.className = 'doc-inline-img-wrap';
         wrapper.setAttribute('data-align', 'center');
@@ -100,6 +107,8 @@ export default function RichA4EditorBlock({
         const img = document.createElement('img');
         img.src = dataUrl;
         img.alt = name;
+        if (width) img.setAttribute('data-nat-w', String(width));
+        if (height) img.setAttribute('data-nat-h', String(height));
         img.style.width = '100%';
         img.style.height = 'auto';
         img.style.display = 'block';
@@ -149,6 +158,90 @@ export default function RichA4EditorBlock({
     }
   }, [onActiveEditor]);
 
+  const handleAttachPdfFiles = async (files) => {
+    const pdfs = Array.from(files || []).filter(
+      (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')
+    );
+    if (pdfs.length === 0 || typeof onPdfAttachmentsChange !== 'function') return;
+
+    try {
+      setUploadingPdf(true);
+      const added = [];
+      for (const pdfFile of pdfs) {
+        const fd = new FormData();
+        fd.append('pdf', pdfFile);
+        const res = await api.inspectTemplatePdf(fd);
+        if (res?.data) {
+          added.push(res.data);
+        }
+      }
+      if (added.length > 0) {
+        onPdfAttachmentsChange([...(pdfAttachments || []), ...added]);
+        const totalAddedPages = added.reduce((s, p) => s + (Number(p.pageCount) || 1), 0);
+        if (onToast) {
+          onToast('success', 'Multipage PDF Attached', `Preserved all ${totalAddedPages} page(s) in report pagination & PDF export.`);
+        }
+      }
+    } catch (err) {
+      if (onToast) onToast('error', 'PDF Attach Failed', err.message);
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const insertTableAtCursor = (rowsCount = 4, colsCount = 3) => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+    const tbl = document.createElement('table');
+    tbl.className = 'doc-editable-table';
+    const thead = document.createElement('thead');
+    const hRow = document.createElement('tr');
+    for (let c = 0; c < colsCount; c++) {
+      const th = document.createElement('th');
+      th.textContent = `Column ${c + 1}`;
+      hRow.appendChild(th);
+    }
+    thead.appendChild(hRow);
+    tbl.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    for (let r = 0; r < rowsCount - 1; r++) {
+      const tr = document.createElement('tr');
+      for (let c = 0; c < colsCount; c++) {
+        const td = document.createElement('td');
+        td.textContent = `Entry ${r + 1}.${c + 1}`;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+
+    const afterP = document.createElement('p');
+    afterP.innerHTML = '<br>';
+    const sel = window.getSelection();
+    const targetRange =
+      savedRangeRef.current && el.contains(savedRangeRef.current.commonAncestorContainer)
+        ? savedRangeRef.current
+        : null;
+    if (targetRange) {
+      targetRange.collapse(false);
+      targetRange.insertNode(afterP);
+      targetRange.insertNode(tbl);
+      if (sel) {
+        const nr = document.createRange();
+        nr.setStart(afterP, 0);
+        nr.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(nr);
+      }
+    } else {
+      el.appendChild(tbl);
+      el.appendChild(afterP);
+    }
+    emitHtml();
+  };
+
   const notifyActive = () => {
     captureSelection();
     if (typeof onActiveEditor === 'function') {
@@ -157,6 +250,7 @@ export default function RichA4EditorBlock({
         el: editorRef.current,
         getRange: () => savedRangeRef.current,
         insertImages: insertImageAtCursor,
+        insertTable: insertTableAtCursor,
         syncHtml: emitHtml
       });
     }
@@ -208,7 +302,9 @@ export default function RichA4EditorBlock({
       e.preventDefault();
       e.stopPropagation();
       setIsDragOver(false);
-      await insertImageAtCursor(e.dataTransfer.files);
+      const files = Array.from(e.dataTransfer.files);
+      await insertImageAtCursor(files);
+      await handleAttachPdfFiles(files);
     }
   };
 
@@ -238,11 +334,13 @@ export default function RichA4EditorBlock({
     e.target.value = '';
     if (!file || !selectedImgWrapRef.current) return;
     try {
-      const { dataUrl, name } = await normalizeImageFileToDataUrl(file);
+      const { dataUrl, width, height, name } = await normalizeImageFileToDataUrl(file);
       const img = selectedImgWrapRef.current.querySelector('img');
       if (img) {
         img.src = dataUrl;
         img.alt = name;
+        if (width) img.setAttribute('data-nat-w', String(width));
+        if (height) img.setAttribute('data-nat-h', String(height));
       }
       emitHtml();
       if (onToast) onToast('success', 'Image Replaced', 'Updated image while preserving layout.');
@@ -281,6 +379,17 @@ export default function RichA4EditorBlock({
         accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
         style={{ display: 'none' }}
         onChange={handleReplaceImageFile}
+      />
+      <input
+        ref={pdfAttachInputRef}
+        type="file"
+        multiple
+        accept="application/pdf,.pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          handleAttachPdfFiles(e.target.files);
+          e.target.value = '';
+        }}
       />
 
       {overflowPages > 1 && (
@@ -391,6 +500,38 @@ export default function RichA4EditorBlock({
         onInput={emitHtml}
         onPaste={handlePaste}
       />
+
+      {typeof onPdfAttachmentsChange === 'function' && (
+        <div className="doc-pdf-attach-bar no-print">
+          <div className="doc-pdf-chips-list">
+            {(pdfAttachments || []).map((pdf, pIdx) => (
+              <div key={pdf.id || `${pdf.name}-${pIdx}`} className="doc-pdf-chip" data-testid={`pdf-chip-${editorId}-${pIdx}`}>
+                <FileText size={13} color="#ea580c" />
+                <span className="doc-pdf-chip-name">{pdf.name}</span>
+                <span className="doc-pdf-chip-pages">{pdf.pageCount || 1} pg</span>
+                <button
+                  type="button"
+                  className="doc-pdf-chip-del"
+                  onClick={() => onPdfAttachmentsChange(pdfAttachments.filter((_, i) => i !== pIdx))}
+                  title="Remove attached PDF"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="doc-pdf-attach-btn"
+            onClick={() => pdfAttachInputRef.current?.click()}
+            disabled={uploadingPdf}
+            data-testid={`attach-pdf-btn-${editorId}`}
+          >
+            <FileUp size={13} />
+            <span>{uploadingPdf ? 'Reading PDF pages...' : 'Attach Multipage PDF'}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

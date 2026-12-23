@@ -3,8 +3,14 @@ const path = require('path');
 const PizZip = require('pizzip');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const {
-  OUTCOME_ROWS,
-  OUTCOME_COLUMNS,
+  A4_PT,
+  DEFAULT_STIC_OUTCOMES,
+  parseRichHtmlToBlocks,
+  paginateEventReport,
+  splitOutcomeBoldRuns,
+  toWinAnsiSafe
+} = require('../../shared/eventReportPaginator.mjs');
+const {
   normalizeOutcomeMapping,
   buildDocxOutcomeMappingTableXml,
   drawPdfOutcomeMappingTable
@@ -20,30 +26,6 @@ function escapeXml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function decodeHtmlEntities(str) {
-  return String(str || '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&ndash;|&#8211;/gi, '-')
-    .replace(/&mdash;|&#8212;/gi, ' - ')
-    .replace(/&ldquo;|&rdquo;|&#8220;|&#8221;/gi, '"')
-    .replace(/&lsquo;|&rsquo;|&#8216;|&#8217;/gi, "'");
-}
-
-function toWinAnsiSafe(str) {
-  return String(str || '')
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2022/g, '*')
-    .replace(/\u00A0/g, ' ')
-    .replace(/[^\x20-\x7E]/g, ' ');
 }
 
 function getImageDimensions(buffer, ext = '') {
@@ -108,7 +90,7 @@ function resolveImageSourceBuffer(src) {
   if (trimmed.startsWith('data:image/')) {
     const m = trimmed.match(/^data:image\/([a-zA-Z0-9+]+);base64,([\s\S]+)$/);
     if (!m) return null;
-    let ext = m[1].toLowerCase().replace('jpeg', 'jpg');
+    const ext = m[1].toLowerCase().replace('jpeg', 'jpg');
     if (ext === 'svg+xml') return null;
     const buffer = Buffer.from(m[2], 'base64');
     return { buffer, ext };
@@ -124,197 +106,6 @@ function resolveImageSourceBuffer(src) {
   return null;
 }
 
-/**
- * Parse inline styles + semantic formatting tags from editable HTML blocks into
- * structured blocks: paragraph | list-item | image.
- */
-function parseRichHtmlToBlocks(html) {
-  const rawHtml = String(html || '').trim();
-  if (!rawHtml) return [];
-
-  // Normalize self-closing br and clean HTML
-  const normalized = rawHtml
-    .replace(/\r\n/g, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n</$1>');
-
-  const blocks = [];
-  const tokenRe = /(<\/?(?:p|div|h[1-6]|li|ul|ol|strong|b|em|i|u|span|font|img|figure|figcaption)\b[^>]*>|[^<]+)/gi;
-
-  const styleStack = [{ bold: false, italic: false, underline: false, sizePt: 11.5, align: 'left' }];
-  let currentBlock = null;
-
-  const curStyle = () => styleStack[styleStack.length - 1];
-
-  const extractAlign = (attrs, fallback) => {
-    const alignMatch = attrs.match(/text-align\s*:\s*(left|center|right|justify)/i);
-    if (alignMatch) return alignMatch[1].toLowerCase();
-    const dataAlignMatch = attrs.match(/data-align\s*=\s*["'](left|center|right)["']/i);
-    if (dataAlignMatch) return dataAlignMatch[1].toLowerCase();
-    return fallback;
-  };
-
-  const extractSizePt = (attrs, fallback) => {
-    const fontSizeMatch = attrs.match(/font-size\s*:\s*(\d+(?:\.\d+)?)\s*(px|pt)?/i);
-    if (fontSizeMatch) {
-      const num = parseFloat(fontSizeMatch[1]);
-      const unit = (fontSizeMatch[2] || 'px').toLowerCase();
-      return Math.min(24, Math.max(8, unit === 'pt' ? num : Math.round(num * 0.75 * 10) / 10));
-    }
-    const sizeAttr = attrs.match(/\bsize\s*=\s*["']?([1-7])["']?/i);
-    if (sizeAttr) {
-      const map = { 1: 8, 2: 10, 3: 11.5, 4: 13.5, 5: 16, 6: 20, 7: 24 };
-      return map[Number(sizeAttr[1])] || fallback;
-    }
-    return fallback;
-  };
-
-  const flushBlock = () => {
-    if (!currentBlock) return;
-    const cleanedRuns = [];
-    for (const r of currentBlock.runs) {
-      const text = decodeHtmlEntities(r.text).replace(/\n+/g, ' ');
-      if (!text) continue;
-      const last = cleanedRuns[cleanedRuns.length - 1];
-      if (
-        last &&
-        last.bold === r.bold &&
-        last.italic === r.italic &&
-        last.underline === r.underline &&
-        last.sizePt === r.sizePt
-      ) {
-        last.text += text;
-      } else {
-        cleanedRuns.push({ ...r, text });
-      }
-    }
-    if (cleanedRuns.length > 0) {
-      blocks.push({
-        type: currentBlock.type,
-        align: currentBlock.align,
-        runs: cleanedRuns
-      });
-    }
-    currentBlock = null;
-  };
-
-  const startBlock = (type, align) => {
-    flushBlock();
-    currentBlock = { type, align: align || 'left', runs: [] };
-  };
-
-  let match;
-  while ((match = tokenRe.exec(normalized)) !== null) {
-    const token = match[0];
-    if (token.startsWith('<')) {
-      const isClose = /^<\//.test(token);
-      const tagMatch = token.match(/^<\/?\s*([a-z0-9]+)/i);
-      const tag = tagMatch ? tagMatch[1].toLowerCase() : '';
-      const attrs = token;
-
-      if (tag === 'img') {
-        flushBlock();
-        const srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
-        const widthPctMatch =
-          attrs.match(/\bdata-width\s*=\s*["']?(\d+(?:\.\d+)?)["']?/i) ||
-          attrs.match(/width\s*:\s*(\d+(?:\.\d+)?)%/i);
-        const align = extractAlign(attrs, curStyle().align);
-        const src = srcMatch ? srcMatch[1] : '';
-        const resolved = resolveImageSourceBuffer(src);
-        if (resolved) {
-          blocks.push({
-            type: 'image',
-            align: align === 'justify' ? 'center' : align,
-            widthPct: widthPctMatch ? Math.min(100, Math.max(20, parseFloat(widthPctMatch[1]))) : 72,
-            buffer: resolved.buffer,
-            ext: resolved.ext
-          });
-        }
-        continue;
-      }
-
-      if (tag === 'ul' || tag === 'ol' || tag === 'figure' || tag === 'figcaption') {
-        continue;
-      }
-
-      if (isClose) {
-        if (tag === 'p' || tag === 'div' || tag === 'li' || /^h[1-6]$/.test(tag)) {
-          flushBlock();
-        }
-        if (styleStack.length > 1) styleStack.pop();
-        continue;
-      }
-
-      // Opening tag
-      const prev = curStyle();
-      const next = {
-        bold: prev.bold || tag === 'b' || tag === 'strong' || /^h[1-6]$/.test(tag) || /font-weight\s*:\s*(bold|[6-9]00)/i.test(attrs),
-        italic: prev.italic || tag === 'i' || tag === 'em' || /font-style\s*:\s*italic/i.test(attrs),
-        underline: prev.underline || tag === 'u' || /text-decoration[^;]*underline/i.test(attrs),
-        sizePt: tag === 'h1' ? 16 : tag === 'h2' ? 14 : tag === 'h3' ? 12.5 : extractSizePt(attrs, prev.sizePt),
-        align: extractAlign(attrs, prev.align)
-      };
-
-      // Propagate parent wrapper's align / width onto child image tags seamlessly
-      if (tag === 'div' && /doc-inline-img-wrap/i.test(attrs)) {
-        const wMatch = attrs.match(/width\s*:\s*(\d+(?:\.\d+)?)%/i);
-        const aMatch = attrs.match(/data-align\s*=\s*["'](left|center|right)["']/i);
-        styleStack.push({
-          ...next,
-          align: aMatch ? aMatch[1].toLowerCase() : next.align,
-          wrapperWidthPct: wMatch ? parseFloat(wMatch[1]) : undefined
-        });
-        continue;
-      }
-
-      styleStack.push(next);
-
-      if (tag === 'li') {
-        startBlock('list-item', next.align);
-      } else if (tag === 'p' || tag === 'div' || /^h[1-6]$/.test(tag)) {
-        startBlock('paragraph', next.align);
-      }
-    } else {
-      const parts = token.split('\n');
-      parts.forEach((part, pIdx) => {
-        if (pIdx > 0) {
-          flushBlock();
-        }
-        const decoded = decodeHtmlEntities(part);
-        if (!decoded) return;
-        if (!currentBlock) {
-          currentBlock = { type: 'paragraph', align: curStyle().align, runs: [] };
-        }
-        currentBlock.runs.push({
-          text: decoded,
-          bold: curStyle().bold,
-          italic: curStyle().italic,
-          underline: curStyle().underline,
-          sizePt: curStyle().sizePt
-        });
-      });
-    }
-  }
-
-  flushBlock();
-
-  // Preserve explicitly chosen parent wrapper alignment/width when inside doc-inline-img-wrap
-  const wrapperRe = /<div\b([^>]*doc-inline-img-wrap[^>]*)>[\s\S]*?<img\b([^>]*)>/gi;
-  let wm;
-  let imgIndex = 0;
-  const imgBlocks = blocks.filter((b) => b.type === 'image');
-  while ((wm = wrapperRe.exec(rawHtml)) !== null && imgIndex < imgBlocks.length) {
-    const divAttrs = wm[1] || '';
-    const alignM = divAttrs.match(/data-align\s*=\s*["'](left|center|right)["']/i);
-    const widthM = divAttrs.match(/width\s*:\s*(\d+(?:\.\d+)?)%/i);
-    if (alignM) imgBlocks[imgIndex].align = alignM[1].toLowerCase();
-    if (widthM) imgBlocks[imgIndex].widthPct = Math.min(100, Math.max(20, parseFloat(widthM[1])));
-    imgIndex++;
-  }
-
-  return blocks;
-}
-
 function getSritCrestBuffer() {
   const exactPath = path.join(CLIENT_PUBLIC_DIR, 'srit_logo_exact_light.png');
   if (fs.existsSync(exactPath)) return fs.readFileSync(exactPath);
@@ -323,46 +114,57 @@ function getSritCrestBuffer() {
   return null;
 }
 
-const OUTCOME_HIGHLIGHT_PHRASES = [
-  'global impact',
-  'research output and innovation',
-  'industry-academia collaboration',
-  'industry\u2013academia collaboration',
-  'NAAC / NBA / NIRF / AQAR metrics'
-];
+/**
+ * Collect natural dimensions for every image referenced across the report
+ * so shared paginator lays out 100% identical sizes in Preview & PDF.
+ */
+function collectImageAssetsAndDims(reportData) {
+  const resolvedMap = new Map();
+  const dimsMap = {};
 
-function splitOutcomeBoldRuns(text) {
-  const str = String(text || '');
-  for (const phrase of OUTCOME_HIGHLIGHT_PHRASES) {
-    const idx = str.toLowerCase().indexOf(phrase.toLowerCase());
-    if (idx !== -1) {
-      const runs = [];
-      if (idx > 0) runs.push({ text: str.slice(0, idx), bold: false, italic: false, underline: false, sizePt: 11.5 });
-      runs.push({ text: str.slice(idx, idx + phrase.length), bold: true, italic: false, underline: false, sizePt: 11.5 });
-      if (idx + phrase.length < str.length) {
-        runs.push({ text: str.slice(idx + phrase.length), bold: false, italic: false, underline: false, sizePt: 11.5 });
-      }
-      return runs;
+  const inspectSrc = (src) => {
+    if (!src || resolvedMap.has(src)) return;
+    const res = resolveImageSourceBuffer(src);
+    if (res) {
+      resolvedMap.set(src, res);
+      dimsMap[src] = getImageDimensions(res.buffer, res.ext);
+    }
+  };
+
+  const richFields = [
+    reportData.briefReportHtml,
+    reportData.permissionLetterHtml,
+    reportData.eventFlyerHtml,
+    reportData.feedbackFormHtml
+  ];
+  for (const html of richFields) {
+    const blocks = parseRichHtmlToBlocks(html || '');
+    for (const b of blocks) {
+      if (b.type === 'image' && b.src) inspectSrc(b.src);
     }
   }
-  return [{ text: str, bold: false, italic: false, underline: false, sizePt: 11.5 }];
+
+  for (const pic of Array.isArray(reportData.eventPictures) ? reportData.eventPictures : []) {
+    if (pic?.imageDataUrl) inspectSrc(pic.imageDataUrl);
+  }
+
+  return { resolvedMap, dimsMap };
 }
 
 /**
  * Draw the borderless SRIT Institutional Masthead on every PDF page
- * matching the new 6-page master PDF template.
+ * matching STIC_Event_Report_SRIT.pdf pixel layout.
  */
 function drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pageHeight }) {
   const left = 40;
   const right = pageWidth - 40;
   const topY = pageHeight - 26;
-  const orange = rgb(0.95, 0.42, 0.08); // #f26b14
-  const terracotta = rgb(0.62, 0.21, 0.07); // #9e3612
+  const orange = rgb(0.95, 0.42, 0.08);
+  const terracotta = rgb(0.62, 0.21, 0.07);
   const black = rgb(0.06, 0.09, 0.14);
   const ruleColor = rgb(0.45, 0.5, 0.58);
   const titleFont = sansFonts?.bold || fonts.bold;
 
-  // Draw crest centered-left inside header block
   const crestMaxW = 68;
   const crestMaxH = 66;
   let blockLeftX = left + 42;
@@ -387,24 +189,12 @@ function drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pa
   const line1 = 'Srinivasa Ramanujan';
   const sz1 = 21.5;
   const w1 = titleFont.widthOfTextAtSize(line1, sz1);
-  page.drawText(line1, {
-    x: centerX - w1 / 2,
-    y: topY - 21,
-    size: sz1,
-    font: titleFont,
-    color: orange
-  });
+  page.drawText(line1, { x: centerX - w1 / 2, y: topY - 21, size: sz1, font: titleFont, color: orange });
 
   const line2 = 'Institute of Technology';
   const sz2 = 19.5;
   const w2 = titleFont.widthOfTextAtSize(line2, sz2);
-  page.drawText(line2, {
-    x: centerX - w2 / 2,
-    y: topY - 44,
-    size: sz2,
-    font: titleFont,
-    color: black
-  });
+  page.drawText(line2, { x: centerX - w2 / 2, y: topY - 44, size: sz2, font: titleFont, color: black });
 
   const autoSegs = [
     { text: 'AUTONOMOUS', color: black },
@@ -417,17 +207,10 @@ function drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pa
   const autoTotalW = autoSegs.reduce((s, seg) => s + titleFont.widthOfTextAtSize(seg.text, autoSz), 0);
   let ax = centerX - autoTotalW / 2;
   for (const seg of autoSegs) {
-    page.drawText(seg.text, {
-      x: ax,
-      y: topY - 61,
-      size: autoSz,
-      font: titleFont,
-      color: seg.color
-    });
+    page.drawText(seg.text, { x: ax, y: topY - 61, size: autoSz, font: titleFont, color: seg.color });
     ax += titleFont.widthOfTextAtSize(seg.text, autoSz);
   }
 
-  // Sub-header line: CSE-STIC | Sustainable Technology & Innovation Club
   const subParts = [
     { text: 'CSE-STIC', color: terracotta, font: fonts.bold },
     { text: '   |   ', color: ruleColor, font: fonts.regular },
@@ -442,7 +225,6 @@ function drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pa
     sx += p.font.widthOfTextAtSize(p.text, subSize);
   }
 
-  // Clean horizontal separator across printable width
   const sepY = subY - 8;
   page.drawLine({
     start: { x: left, y: sepY },
@@ -450,181 +232,14 @@ function drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pa
     thickness: 0.75,
     color: ruleColor
   });
-
-  return sepY - 24;
 }
 
 /**
- * Render formatted blocks (rich text runs, alignment, bullets, images) onto PDF
- * with automatic A4 page overflow handling.
+ * Compile faithful multi-page A4 PDF directly from shared/eventReportPaginator.mjs
+ * Guaranteeing 1:1 visual parity with Live Preview across arbitrary page counts,
+ * tables with repeated column headings, multipage PDF uploads, and Fig 1.1..1.N pictures.
  */
-async function renderBlocksToPdf(pdfDoc, startPage, startY, blocks, ctx) {
-  const { fonts, sansFonts, crestImage, pageWidth, pageHeight, marginLeft, marginRight, bottomReserve = 52 } = ctx;
-  const usableW = pageWidth - marginLeft - marginRight;
-  let page = startPage;
-  let y = startY;
-
-  const newContinuationPage = () => {
-    page = pdfDoc.addPage([pageWidth, pageHeight]);
-    y = drawPdfMasterHeader(page, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-  };
-
-  for (const block of blocks) {
-    if (block.type === 'image') {
-      try {
-        const embedded =
-          block.ext === 'png'
-            ? await pdfDoc.embedPng(block.buffer)
-            : (block.ext === 'jpg' || block.ext === 'jpeg')
-            ? await pdfDoc.embedJpg(block.buffer)
-            : null;
-        if (embedded) {
-          const dims = embedded.scale(1);
-          const targetW = usableW * ((block.widthPct || 70) / 100);
-          const maxH = pageHeight - 220;
-          const scale = Math.min(targetW / dims.width, maxH / dims.height);
-          const drawW = dims.width * scale;
-          const drawH = dims.height * scale;
-
-          if (y - drawH < bottomReserve) {
-            newContinuationPage();
-          }
-
-          let drawX = marginLeft + (usableW - drawW) / 2;
-          if (block.align === 'left') drawX = marginLeft;
-          else if (block.align === 'right') drawX = pageWidth - marginRight - drawW;
-
-          page.drawImage(embedded, {
-            x: drawX,
-            y: y - drawH,
-            width: drawW,
-            height: drawH
-          });
-          y -= drawH + 14;
-        }
-      } catch (e) {
-        console.warn('[PDF IMAGE EMBED SKIP]', e.message);
-      }
-      continue;
-    }
-
-    const indent = block.type === 'list-item' ? 18 : 0;
-    const lineMaxW = usableW - indent;
-    const baseSize = block.runs[0]?.sizePt || 11.5;
-    const lineH = baseSize * 1.48;
-
-    // Word-level tokenization preserving exact inter-word spacing and run styling
-    const wordTokens = [];
-    for (const run of block.runs) {
-      const safe = toWinAnsiSafe(run.text);
-      const pieces = safe.split(/(\s+)/);
-      for (const piece of pieces) {
-        if (!piece) continue;
-        wordTokens.push({
-          text: piece,
-          isSpace: /^\s+$/.test(piece),
-          bold: run.bold,
-          italic: run.italic,
-          underline: run.underline,
-          sizePt: run.sizePt || 11.5
-        });
-      }
-    }
-
-    const pickFont = (tok) => {
-      if (tok.bold && tok.italic) return fonts.boldItalic;
-      if (tok.bold) return fonts.bold;
-      if (tok.italic) return fonts.italic;
-      return fonts.regular;
-    };
-
-    const lines = [];
-    let currentLine = [];
-    let currentW = 0;
-
-    for (const tok of wordTokens) {
-      const f = pickFont(tok);
-      const tokW = f.widthOfTextAtSize(tok.text, tok.sizePt);
-      if (tok.isSpace && currentLine.length === 0) continue;
-      if (currentW + tokW > lineMaxW && currentLine.length > 0 && !tok.isSpace) {
-        while (currentLine.length > 0 && currentLine[currentLine.length - 1].isSpace) {
-          currentLine.pop();
-        }
-        lines.push(currentLine);
-        currentLine = [tok];
-        currentW = tokW;
-      } else {
-        currentLine.push(tok);
-        currentW += tokW;
-      }
-    }
-    if (currentLine.length > 0) {
-      while (currentLine.length > 0 && currentLine[currentLine.length - 1].isSpace) {
-        currentLine.pop();
-      }
-      if (currentLine.length > 0) lines.push(currentLine);
-    }
-
-    if (lines.length === 0) {
-      y -= lineH * 0.65;
-      continue;
-    }
-
-    for (let li = 0; li < lines.length; li++) {
-      if (y - lineH < bottomReserve) {
-        newContinuationPage();
-      }
-      const lineToks = lines[li];
-      const lineW = lineToks.reduce((sum, t) => sum + pickFont(t).widthOfTextAtSize(t.text, t.sizePt), 0);
-
-      let cursorX = marginLeft + indent;
-      if (block.align === 'center') {
-        cursorX = marginLeft + indent + (lineMaxW - lineW) / 2;
-      } else if (block.align === 'right') {
-        cursorX = pageWidth - marginRight - lineW;
-      }
-
-      if (li === 0 && block.type === 'list-item') {
-        page.drawCircle({
-          x: marginLeft + 6,
-          y: y + 3.5,
-          size: 2.1,
-          color: rgb(0.08, 0.1, 0.15)
-        });
-      }
-
-      for (const tok of lineToks) {
-        const f = pickFont(tok);
-        const tw = f.widthOfTextAtSize(tok.text, tok.sizePt);
-        page.drawText(tok.text, {
-          x: cursorX,
-          y,
-          size: tok.sizePt,
-          font: f,
-          color: rgb(0.08, 0.1, 0.15)
-        });
-        if (tok.underline && !tok.isSpace) {
-          page.drawLine({
-            start: { x: cursorX, y: y - 1.5 },
-            end: { x: cursorX + tw, y: y - 1.5 },
-            thickness: 0.7,
-            color: rgb(0.08, 0.1, 0.15)
-          });
-        }
-        cursorX += tw;
-      }
-      y -= lineH;
-    }
-    y -= 4;
-  }
-
-  return { page, y };
-}
-
-/**
- * Generate faithful 6-Page+ A4 PDF matching the attached 6-Page Master PDF
- */
-async function buildEventReportPdfBuffer(reportData) {
+async function buildEventReportPdfBuffer(reportData = {}) {
   const pdfDoc = await PDFDocument.create();
   const fonts = {
     regular: await pdfDoc.embedFont(StandardFonts.TimesRoman),
@@ -633,296 +248,363 @@ async function buildEventReportPdfBuffer(reportData) {
     boldItalic: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic)
   };
   const sansFonts = {
+    regular: await pdfDoc.embedFont(StandardFonts.Helvetica),
     bold: await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   };
 
   const crestBuf = getSritCrestBuffer();
   const crestImage = crestBuf ? await pdfDoc.embedPng(crestBuf).catch(() => null) : null;
 
-  const pageWidth = 595.28; // A4 portrait
-  const pageHeight = 841.89;
-  const marginLeft = 42;
-  const marginRight = 42;
+  const cleanMapping = normalizeOutcomeMapping(reportData.outcomeMapping);
+  const { resolvedMap, dimsMap } = collectImageAssetsAndDims(reportData);
+  const embeddedImagesCache = new Map();
 
-  const drawCenteredHeading = (pg, title, yPos) => {
-    const clean = toWinAnsiSafe(title);
-    const sz = 16;
-    const w = fonts.bold.widthOfTextAtSize(clean, sz);
-    pg.drawText(clean, {
-      x: (pageWidth - w) / 2,
-      y: yPos,
-      size: sz,
-      font: fonts.bold,
-      color: rgb(0.08, 0.1, 0.15)
-    });
-    return yPos - 28;
+  const getEmbeddedImage = async (src) => {
+    if (!src) return null;
+    if (embeddedImagesCache.has(src)) return embeddedImagesCache.get(src);
+    const resolved = resolvedMap.get(src) || resolveImageSourceBuffer(src);
+    if (!resolved) return null;
+    try {
+      const emb =
+        resolved.ext === 'png'
+          ? await pdfDoc.embedPng(resolved.buffer)
+          : (resolved.ext === 'jpg' || resolved.ext === 'jpeg')
+          ? await pdfDoc.embedJpg(resolved.buffer)
+          : null;
+      embeddedImagesCache.set(src, emb);
+      return emb;
+    } catch {
+      return null;
+    }
   };
 
-  // ==================== PAGE 1: EVENT REPORT ====================
-  let p1 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y1 = drawPdfMasterHeader(p1, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-  y1 = drawCenteredHeading(p1, 'Event Report', y1);
-
-  const formRows = [
-    { label: 'Event Title', value: reportData.title || '', indent: 20 },
-    { label: '1.  Event Type', value: reportData.eventType || '' },
-    { label: '2.  Date(s)', value: reportData.dates || '' },
-    { label: '3.  Organized by', value: reportData.organizedBy || 'CSE-STIC, Department of CSE' },
-    { label: '4.  Target Audience', value: reportData.targetAudience || '' },
-    { label: '5.  Event Coordinator(s)', value: reportData.coordinators || '' },
-    { label: '6.  Professional Bodies', value: reportData.professionalBodies || '' }
-  ];
-
-  const colonX = marginLeft + 158;
-  const valueStartX = colonX + 14;
-  const valueEndX = pageWidth - marginRight;
-
-  for (const row of formRows) {
-    const labelX = marginLeft + (row.indent || 0);
-    p1.drawText(toWinAnsiSafe(row.label), {
-      x: labelX,
-      y: y1,
-      size: 11.5,
-      font: row.indent ? fonts.bold : fonts.regular,
-      color: rgb(0.08, 0.1, 0.15)
-    });
-    p1.drawText(':', {
-      x: colonX,
-      y: y1,
-      size: 11.5,
-      font: fonts.bold,
-      color: rgb(0.08, 0.1, 0.15)
-    });
-    const cleanVal = toWinAnsiSafe(row.value);
-    if (cleanVal) {
-      p1.drawText(cleanVal.slice(0, 74), {
-        x: valueStartX,
-        y: y1,
-        size: 11.5,
-        font: fonts.regular,
-        color: rgb(0.08, 0.1, 0.15)
-      });
+  // Preload uploaded PDF attachments for lossless vector pdfDoc.embedPage(...)
+  const loadedPdfsCache = new Map();
+  const getLoadedPdf = async (dataUrl) => {
+    if (!dataUrl) return null;
+    if (loadedPdfsCache.has(dataUrl)) return loadedPdfsCache.get(dataUrl);
+    const m = String(dataUrl).match(/^data:application\/pdf;base64,([\s\S]+)$/);
+    if (!m) return null;
+    try {
+      const doc = await PDFDocument.load(Buffer.from(m[1], 'base64'), { ignoreEncryption: true });
+      loadedPdfsCache.set(dataUrl, doc);
+      return doc;
+    } catch {
+      return null;
     }
-    p1.drawLine({
-      start: { x: valueStartX - 2, y: y1 - 4 },
-      end: { x: valueEndX, y: y1 - 4 },
-      thickness: 0.65,
-      color: rgb(0.45, 0.5, 0.58)
+  };
+
+  const layout = paginateEventReport(reportData, cleanMapping, { imageDimensionsMap: dimsMap });
+
+  const pickFont = (tok) => {
+    if (tok.bold && tok.italic) return fonts.boldItalic;
+    if (tok.bold) return fonts.bold;
+    if (tok.italic) return fonts.italic;
+    return fonts.regular;
+  };
+
+  const black = rgb(0.08, 0.1, 0.15);
+  const borderColor = rgb(0.32, 0.38, 0.46);
+  const headerFill = rgb(0.945, 0.96, 0.98);
+  const mutedGray = rgb(0.42, 0.48, 0.56);
+
+  for (const pg of layout.pages) {
+    const page = pdfDoc.addPage([A4_PT.width, A4_PT.height]);
+    drawPdfMasterHeader(page, {
+      fonts,
+      sansFonts,
+      crestImage,
+      pageWidth: A4_PT.width,
+      pageHeight: A4_PT.height
     });
-    y1 -= 27;
-  }
 
-  y1 -= 10;
-  const briefLbl = 'Brief Report on the Event';
-  p1.drawText(briefLbl, {
-    x: marginLeft,
-    y: y1,
-    size: 12.5,
-    font: fonts.bold,
-    color: rgb(0.08, 0.1, 0.15)
-  });
-  const briefLblW = fonts.bold.widthOfTextAtSize(briefLbl, 12.5);
-  p1.drawLine({
-    start: { x: marginLeft + briefLblW + 10, y: y1 - 3 },
-    end: { x: valueEndX, y: y1 - 3 },
-    thickness: 0.65,
-    color: rgb(0.45, 0.5, 0.58)
-  });
-  y1 -= 20;
-
-  const briefBlocks = parseRichHtmlToBlocks(reportData.briefReportHtml || '');
-  await renderBlocksToPdf(pdfDoc, p1, y1, briefBlocks, {
-    fonts,
-    sansFonts,
-    crestImage,
-    pageWidth,
-    pageHeight,
-    marginLeft,
-    marginRight,
-    bottomReserve: 46
-  });
-
-  // ==================== PAGE 2: CSE-STIC OUTCOMES ====================
-  let p2 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y2 = drawPdfMasterHeader(p2, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-  y2 = drawCenteredHeading(p2, 'CSE-STIC Outcomes', y2);
-
-  const outcomes = Array.isArray(reportData.outcomes) ? reportData.outcomes.slice(0, 4) : [];
-  for (const outcomeText of outcomes) {
-    const clean = toWinAnsiSafe(outcomeText).trim();
-    if (!clean) continue;
-    const res = await renderBlocksToPdf(
-      pdfDoc,
-      p2,
-      y2,
-      [{ type: 'list-item', align: 'left', runs: splitOutcomeBoldRuns(clean) }],
-      { fonts, sansFonts, crestImage, pageWidth, pageHeight, marginLeft: marginLeft + 4, marginRight, bottomReserve: 220 }
-    );
-    p2 = res.page;
-    y2 = res.y - 6;
-  }
-
-  y2 = Math.min(y2 - 14, pageHeight - 360);
-  const cleanMapping = normalizeOutcomeMapping(reportData.outcomeMapping);
-  drawPdfOutcomeMappingTable(pdfDoc, p2, y2, {
-    mapping: cleanMapping,
-    fontBold: fonts.bold,
-    margin: marginLeft,
-    pageWidth,
-    pageHeight
-  });
-
-  // ==================== PAGE 3: PERMISSION LETTER ====================
-  let p3 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y3 = drawPdfMasterHeader(p3, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-  y3 = drawCenteredHeading(p3, 'Permission Letter', y3);
-
-  const permBlocks = parseRichHtmlToBlocks(reportData.permissionLetterHtml || '');
-  await renderBlocksToPdf(pdfDoc, p3, y3, permBlocks, {
-    fonts,
-    sansFonts,
-    crestImage,
-    pageWidth,
-    pageHeight,
-    marginLeft,
-    marginRight,
-    bottomReserve: 46
-  });
-
-  // ==================== PAGE 4: EVENT FLYER ====================
-  let p4 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y4 = drawPdfMasterHeader(p4, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-  y4 = drawCenteredHeading(p4, 'Event Flyer', y4);
-
-  const flyerBlocks = parseRichHtmlToBlocks(reportData.eventFlyerHtml || '');
-  await renderBlocksToPdf(pdfDoc, p4, y4, flyerBlocks, {
-    fonts,
-    sansFonts,
-    crestImage,
-    pageWidth,
-    pageHeight,
-    marginLeft,
-    marginRight,
-    bottomReserve: 46
-  });
-
-  // ==================== PAGE 5: PICTURES OF EVENT (Fig 1.1 & Fig 1.2 Boxes) ====================
-  const rawPics = Array.isArray(reportData.eventPictures) && reportData.eventPictures.length > 0
-    ? reportData.eventPictures
-    : [{ label: 'Fig 1.1', imageDataUrl: '' }, { label: 'Fig 1.2', imageDataUrl: '' }];
-
-  const usableBoxW = pageWidth - marginLeft - marginRight;
-  const boxH = 248;
-  for (let i = 0; i < rawPics.length; i += 2) {
-    const picPage = pdfDoc.addPage([pageWidth, pageHeight]);
-    let py = drawPdfMasterHeader(picPage, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-    py = drawCenteredHeading(picPage, 'Pictures of Event', py);
-
-    const pair = rawPics.slice(i, i + 2);
-    for (let j = 0; j < pair.length; j++) {
-      const pic = pair[j];
-      const boxBottomY = py - boxH;
-      picPage.drawRectangle({
-        x: marginLeft,
-        y: boxBottomY,
-        width: usableBoxW,
-        height: boxH,
-        color: rgb(1, 1, 1),
-        borderColor: rgb(0.58, 0.64, 0.72),
-        borderWidth: 0.85
-      });
-
-      const resolvedPic = pic?.imageDataUrl ? resolveImageSourceBuffer(pic.imageDataUrl) : null;
-      if (resolvedPic) {
-        try {
-          const embeddedPic =
-            resolvedPic.ext === 'png'
-              ? await pdfDoc.embedPng(resolvedPic.buffer)
-              : (resolvedPic.ext === 'jpg' || resolvedPic.ext === 'jpeg')
-              ? await pdfDoc.embedJpg(resolvedPic.buffer)
-              : null;
-          if (embeddedPic) {
-            const dims = embeddedPic.scale(1);
-            const innerW = usableBoxW - 12;
-            const innerH = boxH - 12;
-            const sc = Math.min(innerW / dims.width, innerH / dims.height);
-            const dw = dims.width * sc;
-            const dh = dims.height * sc;
-            picPage.drawImage(embeddedPic, {
-              x: marginLeft + (usableBoxW - dw) / 2,
-              y: boxBottomY + (boxH - dh) / 2,
-              width: dw,
-              height: dh
-            });
-          }
-        } catch (e) {
-          console.warn('[PDF PIC BOX SKIP]', e.message);
-        }
+    for (const item of pg.items) {
+      if (item.type === 'section-heading') {
+        const clean = toWinAnsiSafe(item.text);
+        const sz = 16;
+        const w = fonts.bold.widthOfTextAtSize(clean, sz);
+        page.drawText(clean, {
+          x: (A4_PT.width - w) / 2,
+          y: item.yTop - 6,
+          size: sz,
+          font: fonts.bold,
+          color: black
+        });
+        continue;
       }
 
-      const cap = toWinAnsiSafe(pic?.label || `Fig 1.${i + j + 1}`);
-      const capW = fonts.bold.widthOfTextAtSize(cap, 11.5);
-      picPage.drawText(cap, {
-        x: (pageWidth - capW) / 2,
-        y: boxBottomY - 18,
-        size: 11.5,
-        font: fonts.bold,
-        color: rgb(0.08, 0.1, 0.15)
-      });
+      if (item.type === 'meta-row') {
+        const labelX = A4_PT.marginLeft + (item.indent || 0);
+        const colonX = A4_PT.marginLeft + item.colonOffset;
+        const valX = A4_PT.marginLeft + item.valOffset;
 
-      py = boxBottomY - 38;
+        page.drawText(toWinAnsiSafe(item.label), {
+          x: labelX,
+          y: item.yTop - 4,
+          size: 11.5,
+          font: item.boldLabel ? fonts.bold : fonts.regular,
+          color: black
+        });
+        page.drawText(':', {
+          x: colonX,
+          y: item.yTop - 4,
+          size: 11.5,
+          font: fonts.bold,
+          color: black
+        });
+
+        let ly = item.yTop - 4;
+        for (const vLine of item.valueLines || ['']) {
+          const cleanV = toWinAnsiSafe(vLine);
+          if (cleanV) {
+            page.drawText(cleanV, {
+              x: valX,
+              y: ly,
+              size: 11.5,
+              font: fonts.regular,
+              color: black
+            });
+          }
+          page.drawLine({
+            start: { x: valX - 2, y: ly - 4 },
+            end: { x: A4_PT.width - A4_PT.marginRight, y: ly - 4 },
+            thickness: 0.65,
+            color: rgb(0.45, 0.5, 0.58)
+          });
+          ly -= 16;
+        }
+        continue;
+      }
+
+      if (item.type === 'brief-heading') {
+        const lbl = toWinAnsiSafe(item.text);
+        page.drawText(lbl, {
+          x: A4_PT.marginLeft,
+          y: item.yTop - 4,
+          size: 12.5,
+          font: fonts.bold,
+          color: black
+        });
+        const lblW = fonts.bold.widthOfTextAtSize(lbl, 12.5);
+        page.drawLine({
+          start: { x: A4_PT.marginLeft + lblW + 10, y: item.yTop - 7 },
+          end: { x: A4_PT.width - A4_PT.marginRight, y: item.yTop - 7 },
+          thickness: 0.65,
+          color: rgb(0.45, 0.5, 0.58)
+        });
+        continue;
+      }
+
+      if (item.type === 'rich-lines') {
+        const lineMaxW = A4_PT.printableWidth - (item.indent || 0);
+        let ry = item.yTop - 4;
+        for (let li = 0; li < item.lines.length; li++) {
+          const lineToks = item.lines[li];
+          const lineW = lineToks.reduce((sum, t) => sum + pickFont(t).widthOfTextAtSize(t.text, t.sizePt || 11.5), 0);
+
+          let cursorX = A4_PT.marginLeft + (item.indent || 0);
+          if (item.align === 'center') {
+            cursorX = A4_PT.marginLeft + (item.indent || 0) + (lineMaxW - lineW) / 2;
+          } else if (item.align === 'right') {
+            cursorX = A4_PT.width - A4_PT.marginRight - lineW;
+          }
+
+          if (li === 0 && item.listBullet) {
+            if (item.listBullet === '\u2022') {
+              page.drawCircle({
+                x: A4_PT.marginLeft + 6,
+                y: ry + 3.5,
+                size: 2.1,
+                color: black
+              });
+            } else {
+              page.drawText(toWinAnsiSafe(item.listBullet), {
+                x: A4_PT.marginLeft + 2,
+                y: ry,
+                size: 11.5,
+                font: fonts.bold,
+                color: black
+              });
+            }
+          }
+
+          for (const tok of lineToks) {
+            const f = pickFont(tok);
+            const sz = tok.sizePt || 11.5;
+            const tw = f.widthOfTextAtSize(tok.text, sz);
+            page.drawText(tok.text, { x: cursorX, y: ry, size: sz, font: f, color: black });
+            if (tok.underline && !tok.isSpace) {
+              page.drawLine({
+                start: { x: cursorX, y: ry - 1.5 },
+                end: { x: cursorX + tw, y: ry - 1.5 },
+                thickness: 0.7,
+                color: black
+              });
+            }
+            cursorX += tw;
+          }
+          ry -= item.lineH;
+        }
+        continue;
+      }
+
+      if (item.type === 'inline-image') {
+        const emb = await getEmbeddedImage(item.src);
+        if (emb) {
+          page.drawImage(emb, {
+            x: item.x,
+            y: item.yTop - item.height,
+            width: item.width,
+            height: item.height
+          });
+        }
+        continue;
+      }
+
+      if (item.type === 'table-chunk') {
+        const allTableRows = [...(item.headerRows || []), ...(item.rows || [])];
+        let ty = item.yTop;
+        for (const r of allTableRows) {
+          const rowBottomY = ty - r.heightPt;
+          for (let c = 0; c < item.colCount; c++) {
+            const cellX = A4_PT.marginLeft + c * item.colWidth;
+            page.drawRectangle({
+              x: cellX,
+              y: rowBottomY,
+              width: item.colWidth,
+              height: r.heightPt,
+              color: r.isHeaderRow ? headerFill : rgb(1, 1, 1),
+              borderColor,
+              borderWidth: 0.75
+            });
+            const cell = r.cells[c] || { lines: [''] };
+            const cellFont = r.isHeaderRow ? fonts.bold : fonts.regular;
+            let cy = ty - 14;
+            for (const cLine of cell.lines) {
+              page.drawText(toWinAnsiSafe(cLine), {
+                x: cellX + 5,
+                y: cy,
+                size: 9.8,
+                font: cellFont,
+                color: black
+              });
+              cy -= 14;
+            }
+          }
+          ty = rowBottomY;
+        }
+        continue;
+      }
+
+      if (item.type === 'outcome-mapping') {
+        drawPdfOutcomeMappingTable(pdfDoc, page, item.yTop, {
+          mapping: normalizeOutcomeMapping(item.outcomeMapping),
+          fontBold: fonts.bold,
+          margin: A4_PT.marginLeft,
+          pageWidth: A4_PT.width,
+          pageHeight: A4_PT.height
+        });
+        continue;
+      }
+
+      if (item.type === 'event-picture') {
+        const emb = await getEmbeddedImage(item.src);
+        if (emb) {
+          page.drawImage(emb, {
+            x: item.x,
+            y: item.yTop - item.imgHeight,
+            width: item.imgWidth,
+            height: item.imgHeight
+          });
+        }
+        let labelY = item.yTop - item.imgHeight - 16;
+        const figStr = toWinAnsiSafe(item.figNumber);
+        const figW = fonts.bold.widthOfTextAtSize(figStr, 11.5);
+        page.drawText(figStr, {
+          x: (A4_PT.width - figW) / 2,
+          y: labelY,
+          size: 11.5,
+          font: fonts.bold,
+          color: black
+        });
+        for (const cLine of item.captionLines || []) {
+          labelY -= 14;
+          const cleanCap = toWinAnsiSafe(cLine);
+          const capW = fonts.regular.widthOfTextAtSize(cleanCap, 10.5);
+          page.drawText(cleanCap, {
+            x: (A4_PT.width - capW) / 2,
+            y: labelY,
+            size: 10.5,
+            font: fonts.regular,
+            color: rgb(0.2, 0.25, 0.33)
+          });
+        }
+        continue;
+      }
+
+      if (item.type === 'pdf-page') {
+        const srcDoc = await getLoadedPdf(item.dataUrl);
+        if (srcDoc) {
+          try {
+            const srcPages = srcDoc.getPages();
+            const srcPg = srcPages[item.pageIndex];
+            if (srcPg) {
+              const embeddedPg = await pdfDoc.embedPage(srcPg);
+              page.drawPage(embeddedPg, {
+                x: item.x,
+                y: item.yTop - item.height,
+                width: item.width,
+                height: item.height
+              });
+            }
+          } catch (e) {
+            console.warn('[PDF PAGE EMBED SKIP]', e.message);
+          }
+        }
+        continue;
+      }
+
+      if (item.type === 'signatures') {
+        const sigY = A4_PT.bottomReserve + 8;
+        const leftSig = toWinAnsiSafe(item.leftLabel || 'Event Coordinator');
+        const rightSig = toWinAnsiSafe(item.rightLabel || 'Head of the Department');
+        page.drawText(leftSig, { x: A4_PT.marginLeft, y: sigY, size: 11.5, font: fonts.bold, color: black });
+        const rightW = fonts.bold.widthOfTextAtSize(rightSig, 11.5);
+        page.drawText(rightSig, {
+          x: A4_PT.width - A4_PT.marginRight - rightW,
+          y: sigY,
+          size: 11.5,
+          font: fonts.bold,
+          color: black
+        });
+      }
     }
+
+    // Subtle footer page number ("Page X of Y") cleanly below bottom printable reserve
+    const pgLabel = `Page ${pg.pageNumber} of ${pg.totalPages}`;
+    const pgLblW = sansFonts.regular.widthOfTextAtSize(pgLabel, 8.5);
+    page.drawText(pgLabel, {
+      x: (A4_PT.width - pgLblW) / 2,
+      y: 22,
+      size: 8.5,
+      font: sansFonts.regular,
+      color: mutedGray
+    });
   }
-
-  // ==================== PAGE 6: FEEDBACK FORM ====================
-  let p6 = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y6 = drawPdfMasterHeader(p6, { fonts, sansFonts, crestImage, pageWidth, pageHeight });
-  y6 = drawCenteredHeading(p6, 'Feedback Form', y6);
-
-  const feedbackBlocks = parseRichHtmlToBlocks(reportData.feedbackFormHtml || '');
-  const fbRes = await renderBlocksToPdf(pdfDoc, p6, y6, feedbackBlocks, {
-    fonts,
-    sansFonts,
-    crestImage,
-    pageWidth,
-    pageHeight,
-    marginLeft,
-    marginRight,
-    bottomReserve: 84
-  });
-
-  const finalPage = fbRes.page;
-  const sigY = 52;
-  const leftSig = toWinAnsiSafe(reportData.coordinatorSignature || 'Event Coordinator');
-  const rightSig = toWinAnsiSafe(reportData.hodSignature || 'Head of the Department');
-  finalPage.drawText(leftSig, {
-    x: marginLeft,
-    y: sigY,
-    size: 11.5,
-    font: fonts.bold,
-    color: rgb(0.08, 0.1, 0.15)
-  });
-  const rightSigW = fonts.bold.widthOfTextAtSize(rightSig, 11.5);
-  finalPage.drawText(rightSig, {
-    x: pageWidth - marginRight - rightSigW,
-    y: sigY,
-    size: 11.5,
-    font: fonts.bold,
-    color: rgb(0.08, 0.1, 0.15)
-  });
 
   return Buffer.from(await pdfDoc.save());
 }
 
 /**
- * Generate a real editable Word (.docx) matching STIC_Event_Report_Template(1).pdf
- * with repeating OOXML letterhead header, key-value metadata table, inline images,
- * CO1-CO4 x PO1-PSO3 table, Permission Letter, Feedback Form & signatures.
+ * Generate an editable Word (.docx) dynamically synchronized with the universal section model:
+ * - Repeating borderless SRIT masthead header
+ * - Full wrapped metadata without character limits
+ * - Repeating table column headings (<w:tblHeader/>)
+ * - Dynamic Fig 1.1..Fig 1.N Event Pictures (2 per A4 page, omitted if 0 uploaded, zero unused placeholders)
  */
-function buildEventReportDocxBuffer(reportData) {
+function buildEventReportDocxBuffer(reportData = {}) {
   const zip = new PizZip();
 
-  const mediaFiles = [];
   const relEntries = [];
   const headerRelEntries = [];
   const extSet = new Set(['rels', 'xml']);
@@ -938,7 +620,7 @@ function buildEventReportDocxBuffer(reportData) {
     );
   }
 
-  const registerBodyImage = ({ buffer, ext, widthPct, align }) => {
+  const registerImageXml = ({ buffer, ext, widthPct, align, maxH = 5400000 }) => {
     const safeExt = (ext || 'png').replace('jpeg', 'jpg');
     extSet.add(safeExt);
     const rId = `rIdImg${mediaSeq}`;
@@ -950,48 +632,101 @@ function buildEventReportDocxBuffer(reportData) {
       `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${fileName}"/>`
     );
     const dims = getImageDimensions(buffer, safeExt);
-    const maxPrintableEmu = 5610000; // ~6.13 in inside 1152 dxa margins
-    const targetEmuW = Math.round(maxPrintableEmu * ((widthPct || 70) / 100));
+    const maxPrintableEmu = 5610000;
+    const targetEmuW = Math.round(maxPrintableEmu * ((widthPct || 72) / 100));
     const ratio = (dims.height || 625) / Math.max(1, dims.width || 1000);
-    const cx = Math.max(914400, targetEmuW);
-    const cy = Math.min(5400000, Math.max(457200, Math.round(cx * ratio)));
+    let cx = Math.max(914400, targetEmuW);
+    let cy = Math.round(cx * ratio);
+    if (cy > maxH) {
+      cy = maxH;
+      cx = Math.max(914400, Math.round(cy / Math.max(0.05, ratio)));
+    }
     const jc = align === 'left' ? 'left' : align === 'right' ? 'right' : 'center';
 
-    return `<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="120" w:after="120"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrSeq}" name="${fileName}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrSeq}" name="${fileName}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></wp:drawing></w:r></w:p>`;
+    return `<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="100" w:after="100"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrSeq}" name="${fileName}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrSeq}" name="${fileName}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></wp:drawing></w:r></w:p>`;
   };
 
-  const renderDocxBlocks = (blocks) => {
-    if (!blocks || blocks.length === 0) {
-      return '<w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr><w:t></w:t></w:r></w:p>';
-    }
-    return blocks
-      .map((block) => {
-        if (block.type === 'image') {
-          return registerBodyImage(block);
-        }
-        const jc = block.align === 'justify' ? 'both' : (block.align || 'left');
-        const indXml = block.type === 'list-item' ? '<w:ind w:left="480" w:hanging="240"/>' : '';
-        const bulletPrefix =
-          block.type === 'list-item'
-            ? '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">&#x2022; </w:t></w:r>'
+  const renderDocxTable = (tblBlock) => {
+    const colW = Math.floor(9602 / Math.max(1, tblBlock.colCount));
+    const renderTr = (row, isHeader) => `
+      <w:tr>
+        <w:trPr>${isHeader ? '<w:tblHeader/>' : ''}<w:cantSplit/></w:trPr>
+        ${row.cells
+          .map(
+            (cell) => `
+          <w:tc>
+            <w:tcPr>
+              <w:tcW w:w="${colW}" w:type="dxa"/>
+              ${isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>' : ''}
+              <w:vAlign w:val="top"/>
+            </w:tcPr>
+            <w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${isHeader ? '<w:b/>' : ''}<w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${escapeXml(cell.text || '')}</w:t></w:r>
+            </w:p>
+          </w:tc>`
+          )
+          .join('')}
+      </w:tr>`;
+    return `
+      <w:tbl>
+        <w:tblPr>
+          <w:tblW w:w="9602" w:type="dxa"/>
+          <w:tblBorders>
+            <w:top w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+            <w:left w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+            <w:bottom w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+            <w:right w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+            <w:insideH w:val="single" w:sz="4" w:space="0" w:color="475569"/>
+            <w:insideV w:val="single" w:sz="4" w:space="0" w:color="475569"/>
+          </w:tblBorders>
+          <w:tblLayout w:type="fixed"/>
+        </w:tblPr>
+        <w:tblGrid>${Array.from({ length: tblBlock.colCount }, () => `<w:gridCol w:w="${colW}"/>`).join('')}</w:tblGrid>
+        ${(tblBlock.headerRows || []).map((r) => renderTr(r, true)).join('')}
+        ${(tblBlock.bodyRows || []).map((r) => renderTr(r, false)).join('')}
+      </w:tbl>
+      <w:p><w:r><w:t></w:t></w:r></w:p>`;
+  };
+
+  const renderDocxBlocks = (blocks, pdfs = []) => {
+    const htmlParts = (!blocks || blocks.length === 0)
+      ? ['<w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr><w:t></w:t></w:r></w:p>']
+      : blocks.map((block) => {
+          if (block.type === 'image') {
+            const res = resolveImageSourceBuffer(block.src);
+            return res ? registerImageXml({ buffer: res.buffer, ext: res.ext, widthPct: block.widthPct, align: block.align }) : '';
+          }
+          if (block.type === 'table') {
+            return renderDocxTable(block);
+          }
+          const jc = block.align === 'justify' ? 'both' : (block.align || 'left');
+          const indXml = block.type === 'list-item' ? '<w:ind w:left="480" w:hanging="240"/>' : '';
+          const keepNextXml = block.keepWithNext ? '<w:keepNext/>' : '';
+          const bulletPrefix = block.type === 'list-item'
+            ? `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${escapeXml(block.listBullet || '\u2022')} </w:t></w:r>`
             : '';
-        const runsXml = block.runs
-          .map((r) => {
-            const szHalfPt = Math.round((r.sizePt || 11.5) * 2);
-            return `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}<w:color w:val="0F172A"/><w:sz w:val="${szHalfPt}"/></w:rPr><w:t xml:space="preserve">${escapeXml(r.text)}</w:t></w:r>`;
-          })
-          .join('');
-        return `<w:p><w:pPr><w:jc w:val="${jc}"/>${indXml}<w:spacing w:after="100" w:line="276" w:lineRule="auto"/></w:pPr>${bulletPrefix}${runsXml}</w:p>`;
-      })
-      .join('\n');
+          const runsXml = block.runs
+            .map((r) => {
+              const szHalfPt = Math.round((r.sizePt || 11.5) * 2);
+              return `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}<w:color w:val="0F172A"/><w:sz w:val="${szHalfPt}"/></w:rPr><w:t xml:space="preserve">${escapeXml(r.text)}</w:t></w:r>`;
+            })
+            .join('');
+          return `<w:p><w:pPr><w:jc w:val="${jc}"/>${indXml}${keepNextXml}<w:spacing w:after="100" w:line="276" w:lineRule="auto"/></w:pPr>${bulletPrefix}${runsXml}</w:p>`;
+        });
+
+    for (const pdf of Array.isArray(pdfs) ? pdfs : []) {
+      htmlParts.push(
+        `<w:p><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:i/><w:color w:val="475569"/><w:sz w:val="21"/></w:rPr><w:t>[Attached Multipage PDF: ${escapeXml(pdf.name || 'Document.pdf')} — ${Number(pdf.pageCount) || 1} page(s) preserved in PDF export]</w:t></w:r></w:p>`
+      );
+    }
+    return htmlParts.join('\n');
   };
 
   const pageHeading = (txt) =>
-    `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="80" w:after="220"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:color w:val="0F172A"/><w:sz w:val="32"/></w:rPr><w:t>${escapeXml(txt)}</w:t></w:r></w:p>`;
+    `<w:p><w:pPr><w:jc w:val="center"/><w:keepNext/><w:spacing w:before="80" w:after="200"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:color w:val="0F172A"/><w:sz w:val="32"/></w:rPr><w:t>${escapeXml(txt)}</w:t></w:r></w:p>`;
 
   const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 
-  // Page 1 Form Metadata Table (borderless except bottom underline on value cell)
   const formRows = [
     { label: 'Event Title', value: reportData.title || '', boldLabel: true, indent: 260 },
     { label: '1.  Event Type', value: reportData.eventType || '' },
@@ -1017,40 +752,40 @@ function buildEventReportDocxBuffer(reportData) {
         .map(
           (row) => `
         <w:tr>
-          <w:trPr><w:trHeight w:val="430" w:hRule="atLeast"/></w:trPr>
+          <w:trPr><w:trHeight w:val="420" w:hRule="atLeast"/></w:trPr>
           <w:tc>
-            <w:tcPr><w:tcW w:w="2900" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>
-            <w:p><w:pPr>${row.indent ? `<w:ind w:left="${row.indent}"/>` : ''}<w:spacing w:after="40"/></w:pPr>
+            <w:tcPr><w:tcW w:w="2900" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>
+            <w:p><w:pPr>${row.indent ? `<w:ind w:left="${row.indent}"/>` : ''}<w:spacing w:before="40" w:after="40"/></w:pPr>
               <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${row.boldLabel ? '<w:b/>' : ''}<w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${escapeXml(row.label)}</w:t></w:r>
             </w:p>
           </w:tc>
           <w:tc>
-            <w:tcPr><w:tcW w:w="280" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>
-            <w:p><w:pPr><w:spacing w:after="40"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/></w:rPr><w:t>:</w:t></w:r></w:p>
+            <w:tcPr><w:tcW w:w="280" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>
+            <w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/></w:rPr><w:t>:</w:t></w:r></w:p>
           </w:tc>
           <w:tc>
             <w:tcPr>
               <w:tcW w:w="6422" w:type="dxa"/>
               <w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="64748B"/></w:tcBorders>
-              <w:vAlign w:val="bottom"/>
+              <w:vAlign w:val="top"/>
             </w:tcPr>
-            <w:p><w:pPr><w:spacing w:after="40"/></w:pPr>
+            <w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>
               <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${escapeXml(row.value)}</w:t></w:r>
             </w:p>
           </w:tc>
-        </w:tr>
-      `
+        </w:tr>`
         )
         .join('')}
     </w:tbl>
   `;
 
   const briefHeading =
-    `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="3" w:color="64748B"/></w:pBdr><w:spacing w:before="280" w:after="140"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="24"/></w:rPr><w:t>Brief Report on the Event</w:t></w:r></w:p>`;
-  const briefBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.briefReportHtml || ''));
+    '<w:p><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="3" w:color="64748B"/></w:pBdr><w:spacing w:before="280" w:after="140"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="24"/></w:rPr><w:t>Brief Report on the Event</w:t></w:r></w:p>';
+  const briefBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.briefReportHtml || ''), reportData.briefPdfs || []);
 
-  // Page 2: Outcomes (with highlighted bold phrases) + Outcome Mapping
-  const outcomesList = Array.isArray(reportData.outcomes) ? reportData.outcomes : [];
+  const outcomesList = Array.isArray(reportData.outcomes) && reportData.outcomes.length > 0
+    ? reportData.outcomes
+    : DEFAULT_STIC_OUTCOMES;
   const outcomesXml = outcomesList
     .filter((o) => String(o || '').trim())
     .map((o) => {
@@ -1065,65 +800,39 @@ function buildEventReportDocxBuffer(reportData) {
     .join('\n');
   const mappingTableXml = buildDocxOutcomeMappingTableXml(normalizeOutcomeMapping(reportData.outcomeMapping));
 
-  // Page 3: Permission Letter
-  const permBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.permissionLetterHtml || ''));
+  const permBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.permissionLetterHtml || ''), reportData.permissionPdfs || []);
+  const flyerBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.eventFlyerHtml || ''), reportData.flyerPdfs || []);
 
-  // Page 4: Event Flyer
-  const flyerBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.eventFlyerHtml || ''));
+  // Omit Pictures of Event completely when 0 pictures uploaded; paginate 2 per page with Fig 1.1..Fig 1.N
+  const validPictures = (Array.isArray(reportData.eventPictures) ? reportData.eventPictures : [])
+    .filter((p) => p && typeof p.imageDataUrl === 'string' && p.imageDataUrl.trim().length > 0);
 
-  // Page 5: Pictures of Event (Crisp Bordered Boxes for Fig 1.1 & Fig 1.2)
-  const rawPics = Array.isArray(reportData.eventPictures) && reportData.eventPictures.length > 0
-    ? reportData.eventPictures
-    : [{ label: 'Fig 1.1', imageDataUrl: '' }, { label: 'Fig 1.2', imageDataUrl: '' }];
+  let picturesSectionXml = '';
+  if (validPictures.length > 0) {
+    const picChunks = [];
+    for (let i = 0; i < validPictures.length; i += 2) {
+      const pair = validPictures.slice(i, i + 2);
+      const pairXml = pair
+        .map((pic, j) => {
+          const idx = i + j;
+          const res = resolveImageSourceBuffer(pic.imageDataUrl);
+          if (!res) return '';
+          const imgXml = registerImageXml({ buffer: res.buffer, ext: res.ext, widthPct: 92, align: 'center', maxH: 3000000 });
+          const figNum = `Fig 1.${idx + 1}`;
+          const cap = typeof pic.caption === 'string' ? pic.caption.trim() : '';
+          return `
+            ${imgXml}
+            <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="${cap ? '30' : '180'}"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/><w:color w:val="0F172A"/></w:rPr><w:t>${escapeXml(figNum)}</w:t></w:r></w:p>
+            ${cap ? `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="180"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="21"/><w:color w:val="334155"/></w:rPr><w:t>${escapeXml(cap)}</w:t></w:r></w:p>` : ''}
+          `;
+        })
+        .join('\n');
+      picChunks.push(`${pageBreak}\n${pageHeading('Pictures of Event')}\n${pairXml}`);
+    }
+    picturesSectionXml = picChunks.join('\n');
+  }
 
-  const picturesPageXml = rawPics
-    .map((pic, idx) => {
-      const resolvedPic = pic?.imageDataUrl ? resolveImageSourceBuffer(pic.imageDataUrl) : null;
-      let innerContentXml = '<w:p><w:r><w:t></w:t></w:r></w:p>';
-      if (resolvedPic) {
-        const safeExt = (resolvedPic.ext || 'png').replace('jpeg', 'jpg');
-        extSet.add(safeExt);
-        const rId = `rIdImg${mediaSeq}`;
-        const fileName = `event_pic_${mediaSeq}.${safeExt}`;
-        mediaSeq += 1;
-        docPrSeq += 1;
-        zip.file(`word/media/${fileName}`, resolvedPic.buffer);
-        relEntries.push(
-          `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${fileName}"/>`
-        );
-        const dims = getImageDimensions(resolvedPic.buffer, safeExt);
-        const boxMaxEmuW = 5400000;
-        const boxMaxEmuH = 3100000;
-        const sc = Math.min(boxMaxEmuW / Math.max(1, dims.width), boxMaxEmuH / Math.max(1, dims.height));
-        const cx = Math.max(914400, Math.round(dims.width * sc));
-        const cy = Math.max(600000, Math.round(dims.height * sc));
-        innerContentXml = `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="40"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrSeq}" name="${fileName}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrSeq}" name="${fileName}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></wp:drawing></w:r></w:p>`;
-      }
-      const capText = escapeXml(pic?.label || `Fig 1.${idx + 1}`);
-      return `
-        <w:tbl>
-          <w:tblPr>
-            <w:tblW w:w="9602" w:type="dxa"/>
-            <w:tblBorders>
-              <w:top w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
-              <w:left w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
-              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
-              <w:right w:val="single" w:sz="8" w:space="0" w:color="94A3B8"/>
-            </w:tblBorders>
-          </w:tblPr>
-          <w:tblGrid><w:gridCol w:w="9602"/></w:tblGrid>
-          <w:tr>
-            <w:trPr><w:trHeight w:val="3800" w:hRule="atLeast"/></w:trPr>
-            <w:tc><w:tcPr><w:tcW w:w="9602" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${innerContentXml}</w:tc>
-          </w:tr>
-        </w:tbl>
-        <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="100" w:after="220"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/><w:color w:val="0F172A"/></w:rPr><w:t>${capText}</w:t></w:r></w:p>
-      `;
-    })
-    .join('\n');
-
-  // Page 6: Feedback Form + Signatures
-  const feedbackBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.feedbackFormHtml || ''));
+  const feedbackBodyXml = renderDocxBlocks(parseRichHtmlToBlocks(reportData.feedbackFormHtml || ''), reportData.feedbackPdfs || []);
   const signatureTableXml = `
     <w:p><w:pPr><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
     <w:tbl>
@@ -1136,6 +845,7 @@ function buildEventReportDocxBuffer(reportData) {
       </w:tblPr>
       <w:tblGrid><w:gridCol w:w="4801"/><w:gridCol w:w="4801"/></w:tblGrid>
       <w:tr>
+        <w:trPr><w:cantSplit/></w:trPr>
         <w:tc>
           <w:tcPr><w:tcW w:w="4801" w:type="dxa"/></w:tcPr>
           <w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/></w:rPr><w:t>${escapeXml(reportData.coordinatorSignature || 'Event Coordinator')}</w:t></w:r></w:p>
@@ -1148,7 +858,6 @@ function buildEventReportDocxBuffer(reportData) {
     </w:tbl>
   `;
 
-  // Repeating Word Header (word/header1.xml) matching borderless SRIT Institutional Masthead
   const crestDrawingXml = crestBuf
     ? `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="914400" cy="880000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="srit_crest.png"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="srit_crest.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdH1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="880000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
     : '';
@@ -1215,9 +924,7 @@ function buildEventReportDocxBuffer(reportData) {
     ${pageBreak}
     ${pageHeading('Event Flyer')}
     ${flyerBodyXml}
-    ${pageBreak}
-    ${pageHeading('Pictures of Event')}
-    ${picturesPageXml}
+    ${picturesSectionXml}
     ${pageBreak}
     ${pageHeading('Feedback Form')}
     ${feedbackBodyXml}

@@ -1,27 +1,22 @@
-export const DEFAULT_STIC_OUTCOMES = [
-  'Student projects aligned with global impact',
-  'Improved research output and innovation',
-  'Strong industry–academia collaboration',
-  'Contribution to NAAC / NBA / NIRF / AQAR metrics'
-];
+import {
+  DEFAULT_STIC_OUTCOMES,
+  OUTCOME_HIGHLIGHT_PHRASES,
+  getDataUrlImageDimensions
+} from '../../../shared/eventReportPaginator.mjs';
 
-export const OUTCOME_HIGHLIGHT_PHRASES = [
-  'global impact',
-  'research output and innovation',
-  'industry–academia collaboration',
-  'industry-academia collaboration',
-  'NAAC / NBA / NIRF / AQAR metrics'
-];
+export { DEFAULT_STIC_OUTCOMES, OUTCOME_HIGHLIGHT_PHRASES };
 
 export function createDefaultEventPictures() {
-  return [
-    { id: 'fig-1-1', label: 'Fig 1.1', imageDataUrl: '', name: '' },
-    { id: 'fig-1-2', label: 'Fig 1.2', imageDataUrl: '', name: '' }
-  ];
+  return [];
+}
+
+export function generateAiContextKey() {
+  return `evt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function createDefaultEventReportData() {
   return {
+    aiContextKey: generateAiContextKey(),
     title: '',
     eventType: '',
     dates: '',
@@ -30,35 +25,59 @@ export function createDefaultEventReportData() {
     coordinators: '',
     professionalBodies: '',
     briefReportHtml: '',
+    briefPdfs: [],
     outcomes: [...DEFAULT_STIC_OUTCOMES],
     permissionLetterHtml: '',
+    permissionPdfs: [],
     eventFlyerHtml: '',
+    flyerPdfs: [],
     eventPictures: createDefaultEventPictures(),
     feedbackFormHtml: '',
+    feedbackPdfs: [],
     coordinatorSignature: 'Event Coordinator',
     hodSignature: 'Head of the Department'
   };
 }
 
 /**
- * Safely merge legacy 4-page drafts or partial AI/JSON payloads into the 6-page template model.
+ * Normalize legacy drafts or AI/JSON payloads into the dynamic universal-pagination model.
+ * Removes empty placeholder picture slots so "Pictures of Event" is strictly dynamic.
  */
 export function normalizeEventReportData(raw = {}) {
   const base = createDefaultEventReportData();
   const merged = { ...base, ...(raw || {}) };
+  if (!merged.aiContextKey) {
+    merged.aiContextKey = generateAiContextKey();
+  }
   if (!Array.isArray(merged.outcomes) || merged.outcomes.length === 0) {
     merged.outcomes = [...DEFAULT_STIC_OUTCOMES];
   }
-  if (!Array.isArray(merged.eventPictures) || merged.eventPictures.length === 0) {
-    merged.eventPictures = createDefaultEventPictures();
-  } else {
-    merged.eventPictures = merged.eventPictures.map((pic, idx) => ({
-      id: pic?.id || `fig-1-${idx + 1}`,
-      label: typeof pic?.label === 'string' && pic.label.trim() ? pic.label : `Fig 1.${idx + 1}`,
-      imageDataUrl: pic?.imageDataUrl || '',
-      name: pic?.name || ''
-    }));
-  }
+  const rawPics = Array.isArray(merged.eventPictures) ? merged.eventPictures : [];
+  merged.eventPictures = rawPics
+    .filter((pic) => pic && typeof pic.imageDataUrl === 'string' && pic.imageDataUrl.trim().length > 0)
+    .map((pic, idx) => {
+      const dims =
+        pic.width && pic.height
+          ? { width: Number(pic.width), height: Number(pic.height) }
+          : getDataUrlImageDimensions(pic.imageDataUrl) || { width: 1200, height: 800 };
+      const rawCap = typeof pic.caption === 'string'
+        ? pic.caption
+        : typeof pic.label === 'string' && !/^fig\s*\d+\.\d+$/i.test(pic.label.trim())
+        ? pic.label
+        : '';
+      return {
+        id: pic.id || `pic-${idx + 1}-${Date.now()}`,
+        imageDataUrl: pic.imageDataUrl,
+        width: dims.width,
+        height: dims.height,
+        caption: rawCap.trim(),
+        name: pic.name || `event_picture_${idx + 1}.jpg`
+      };
+    });
+
+  ['briefPdfs', 'permissionPdfs', 'flyerPdfs', 'feedbackPdfs'].forEach((key) => {
+    merged[key] = Array.isArray(merged[key]) ? merged[key].filter((p) => p && p.dataUrl) : [];
+  });
   return merged;
 }
 

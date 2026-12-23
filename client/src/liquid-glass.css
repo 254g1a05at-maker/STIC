@@ -1809,10 +1809,19 @@
 html[data-template-expanded="true"] .sidebar,
 html[data-template-expanded="true"] .top-header,
 html[data-template-expanded="true"] .mobile-bottom-nav,
+html[data-template-expanded="true"] .stic-ai-bot-root,
 html[data-template-expanded="true"] .floating-chatbot-wrap,
 html[data-template-expanded="true"] .page-header,
 html[data-template-expanded="true"] .tab-container {
   display: none !important;
+}
+
+@media (min-width: 1100px) {
+  html[data-static-backdrop="true"]:not([data-template-expanded="true"]) .stic-ai-bot-root.is-desktop {
+    left: 268px !important;
+    right: auto !important;
+    bottom: 18px !important;
+  }
 }
 
 html:has(.a4-preview-overlay) .sidebar,
@@ -2759,5 +2768,592 @@ html[data-template-expanded="true"] .main-content {
   }
   .a4-workspace-scroll {
     padding: 12px 8px 28px;
+  }
+}
+
+/* ==================== UNIVERSAL PAGINATION & DYNAMIC PICTURES UI ==================== */
+.template-pagecount-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(234, 88, 12, 0.12);
+  border: 1px solid rgba(234, 88, 12, 0.34);
+  color: #c2410c;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .template-pagecount-pill {
+  color: #fdba74;
+  background: rgba(234, 88, 12, 0.22);
+}
+
+.a4-sheet.is-exact-paginated {
+  height: 1123px;
+  min-height: 1123px;
+  padding-bottom: 34px;
+}
+
+.a4-page-footer-num {
+  text-align: center;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10.5px;
+  color: #64748b;
+  margin-top: auto;
+  padding-top: 8px;
+  flex-shrink: 0;
+}
+
+.a4-pictures-dropzone {
+  border: 1.5px dashed rgba(234, 88, 12, 0.45);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  background: rgba(255, 247, 237, 0.55);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-family: var(--font-sans, sans-serif);
+}
+
+.a4-pictures-dropzone.is-drag-over {
+  border-color: #ea580c;
+  background: rgba(254, 215, 170, 0.55);
+}
+
+.a4-pictures-dropzone strong {
+  display: block;
+  font-size: 0.84rem;
+  color: #0f172a;
+}
+
+.a4-pictures-dropzone span {
+  display: block;
+  font-size: 0.75rem;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.a4-picture-clean-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.a4-picture-clean-wrap img {
+  max-width: 100%;
+  max-height: 330px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.a4-figure-num-clean {
+  text-align: center;
+  font-family: 'Times New Roman', Times, Georgia, serif;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-top: 8px;
+}
+
+.a4-figure-caption-clean {
+  text-align: center;
+  font-family: 'Times New Roman', Times, Georgia, serif;
+  font-size: 13.5px;
+  color: #334155;
+  margin-top: 2px;
+}
+
+.a4-picture-caption-input.is-underline-free {
+  border: none !important;
+  border-bottom: none !important;
+  text-decoration: none !important;
+  font-weight: 400;
+  font-size: 13.5px;
+  width: 85%;
+  max-width: 520px;
+  margin-top: 2px;
+}
+
+/* Editable & Paginated Tables */
+.doc-editable-table,
+.a4-paginated-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 12px;
+  font-family: 'Times New Roman', Times, Georgia, serif;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.doc-editable-table th,
+.doc-editable-table td,
+.a4-paginated-table th,
+.a4-paginated-table td {
+  border: 1px solid #475569;
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc-editable-table th,
+.a4-paginated-table th {
+  background: #f1f5f9;
+  font-weight: 700;
+}
+
+/* Multipage PDF Attachments Bar Inside Editor Sections */
+.doc-pdf-attach-bar {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--font-sans, sans-serif);
+}
+
+.doc-pdf-chips-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.doc-pdf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 0.74rem;
+  color: #0f172a;
+}
+
+.doc-pdf-chip-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.doc-pdf-chip-pages {
+  color: #ea580c;
+  font-weight: 700;
+  font-size: 0.7rem;
+}
+
+.doc-pdf-chip-del {
+  border: none;
+  background: transparent;
+  color: #ef4444;
+  cursor: pointer;
+  display: inline-flex;
+  padding: 2px;
+}
+
+.doc-pdf-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(234, 88, 12, 0.35);
+  background: rgba(255, 247, 237, 0.85);
+  color: #c2410c;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.a4-pdf-page-embed-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+/* ==================== RIGHT-SIDE STIC AI – EVENT NOTES PANEL & MOBILE DRAWER ==================== */
+.template-studio-split {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.stic-notes-panel {
+  width: 310px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 14px 20px;
+  box-sizing: border-box;
+  font-family: var(--font-sans, 'Plus Jakarta Sans', sans-serif);
+}
+
+@media (min-width: 1460px) {
+  .stic-notes-panel {
+    width: 342px;
+  }
+}
+
+[data-theme="dark"] .stic-notes-panel {
+  background: rgba(22, 26, 38, 0.84);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.stic-notes-mobile-toggle {
+  display: none;
+}
+
+.stic-notes-body-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.stic-notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(234, 88, 12, 0.18);
+}
+
+.stic-notes-head-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.stic-notes-icon-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.28);
+  flex-shrink: 0;
+}
+
+.stic-notes-head-title h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+[data-theme="dark"] .stic-notes-head-title h3 {
+  color: #f8fafc;
+}
+
+.stic-notes-head-title span {
+  display: block;
+  font-size: 0.69rem;
+  color: #64748b;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .stic-notes-head-title span {
+  color: #94a3b8;
+}
+
+.stic-notes-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stic-notes-textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  border-radius: 14px;
+  border: 1.2px solid rgba(234, 88, 12, 0.28);
+  background: rgba(255, 255, 255, 0.88);
+  color: #0f172a;
+  font-family: var(--font-sans, 'Plus Jakarta Sans', 'Noto Sans Telugu', sans-serif);
+  font-size: 0.83rem;
+  line-height: 1.55;
+  padding: 10px 12px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.stic-notes-textarea:focus {
+  border-color: #ea580c;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.14);
+}
+
+[data-theme="dark"] .stic-notes-textarea {
+  background: rgba(15, 19, 29, 0.85);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.stic-notes-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: #64748b;
+  padding: 0 2px;
+}
+
+.stic-notes-last-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #059669;
+  font-weight: 600;
+}
+
+.stic-notes-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stic-notes-save-btn,
+.stic-notes-gen-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.stic-notes-save-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.34);
+  color: #047857;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .stic-notes-save-confirm {
+  color: #34d399;
+}
+
+.stic-notes-secondary-row {
+  display: flex;
+  gap: 8px;
+}
+
+.stic-notes-secondary-row > button {
+  flex: 1;
+  justify-content: center;
+}
+
+.stic-notes-confirm-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 247, 237, 0.94);
+  border: 1.2px solid rgba(234, 88, 12, 0.45);
+  font-size: 0.78rem;
+  color: #0f172a;
+}
+
+.stic-notes-confirm-box p {
+  margin: 0 0 8px;
+  line-height: 1.4;
+}
+
+.stic-notes-confirm-btns {
+  display: flex;
+  gap: 7px;
+}
+
+.stic-notes-progress-card {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+}
+
+[data-theme="dark"] .stic-notes-progress-card {
+  background: rgba(15, 19, 29, 0.65);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.stic-notes-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+
+[data-theme="dark"] .stic-notes-progress-head {
+  color: #f8fafc;
+}
+
+.stic-notes-wc-badge {
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+}
+
+.stic-notes-steps-ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stic-step-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.stic-step-item.active {
+  color: #ea580c;
+  font-weight: 700;
+}
+
+.stic-step-item.done {
+  color: #059669;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .stic-step-item.done {
+  color: #34d399;
+}
+
+.stic-step-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(100, 116, 139, 0.12);
+  flex-shrink: 0;
+}
+
+.stic-step-item.done .stic-step-icon {
+  background: rgba(16, 185, 129, 0.18);
+  color: #059669;
+}
+
+.stic-step-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.stic-notes-conflict-box {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(254, 243, 199, 0.85);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  color: #78350f;
+  font-size: 0.75rem;
+}
+
+.stic-conflict-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.stic-notes-conflict-box ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.stic-notes-error-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(254, 226, 226, 0.9);
+  border: 1px solid rgba(220, 38, 38, 0.4);
+  color: #991b1b;
+  font-size: 0.76rem;
+}
+
+@media (max-width: 1099px) {
+  .template-studio-split {
+    flex-direction: column-reverse;
+  }
+
+  .stic-notes-panel {
+    width: 100%;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .stic-notes-mobile-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .stic-notes-panel .stic-notes-header {
+    display: none;
+  }
+
+  .stic-notes-panel .stic-notes-body-wrap {
+    display: none;
+    padding: 0 14px 14px;
+  }
+
+  .stic-notes-panel.is-mobile-open .stic-notes-body-wrap {
+    display: flex;
   }
 }

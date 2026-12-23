@@ -567,6 +567,20 @@ async function initSqliteSchema() {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE SET NULL
     );
+
+    -- ISOLATED STIC AI EVENT NOTES PER EVENT REPORT / DRAFT / PROGRAM
+    CREATE TABLE IF NOT EXISTS stic_event_ai_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      context_key TEXT UNIQUE NOT NULL,
+      draft_id INTEGER,
+      program_id INTEGER,
+      event_title TEXT DEFAULT '',
+      notes_text TEXT DEFAULT '',
+      last_generated_brief TEXT DEFAULT '',
+      updated_by TEXT DEFAULT 'admin',
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_stic_event_ai_notes_ctx ON stic_event_ai_notes(context_key);
   `);
 
   try {
@@ -953,6 +967,18 @@ async function initPgSchema() {
       updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     );
     ALTER TABLE document_drafts ADD COLUMN IF NOT EXISTS report_data TEXT;
+
+    CREATE TABLE IF NOT EXISTS stic_event_ai_notes (
+      id SERIAL PRIMARY KEY,
+      context_key TEXT UNIQUE NOT NULL,
+      draft_id INTEGER,
+      program_id INTEGER,
+      event_title TEXT DEFAULT '',
+      notes_text TEXT DEFAULT '',
+      last_generated_brief TEXT DEFAULT '',
+      updated_by TEXT DEFAULT 'admin',
+      updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 }
 
@@ -975,6 +1001,7 @@ const ORDERED_TABLES = [
   'document_templates',
   'custom_templates',
   'document_drafts',
+  'stic_event_ai_notes',
   'audit_logs',
   'activity_logs'
 ];

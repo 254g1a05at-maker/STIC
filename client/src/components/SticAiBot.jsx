@@ -257,7 +257,7 @@ export default function SticAiBot({
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontWeight: 900, fontSize: '0.96rem', color: 'var(--text-main)' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-main)' }}>
                     STIC - AI
                   </span>
                   <span className="stic-ai-status-dot" title="Online" />
@@ -299,7 +299,7 @@ export default function SticAiBot({
                 <div className="stic-ai-welcome-icon">
                   <SticBotAvatar isWaving={false} size={40} />
                 </div>
-                <h4 style={{ margin: '10px 0 4px 0', fontSize: '1rem', fontWeight: 900, color: 'var(--text-main)' }}>
+                <h4 style={{ margin: '10px 0 4px 0', fontSize: '0.98rem', fontWeight: 600, color: 'var(--text-main)' }}>
                   Hi {currentUser?.full_name ? currentUser.full_name.split(' ')[0] : 'there'}! I&apos;m STIC - AI
                 </h4>
                 <p style={{ margin: '0 0 14px 0', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
@@ -331,7 +331,7 @@ export default function SticAiBot({
                       {msg.role === 'assistant' ? (
                         <>
                           <div className="stic-ai-msg-meta">
-                            <span style={{ fontWeight: 800, color: '#ea580c', fontSize: '0.72rem' }}>STIC - AI</span>
+                            <span style={{ fontWeight: 600, color: '#ea580c', fontSize: '0.72rem' }}>STIC - AI</span>
                             <button
                               type="button"
                               className="stic-ai-copy-btn"

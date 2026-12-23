@@ -318,16 +318,15 @@ export default function DepartmentsView({ showToast, onRefreshStats }) {
                           aspectRatio: '1 / 1',
                           borderRadius: '50%',
                           background: 'var(--bg-surface-elevated)',
-                          border: '2.5px solid var(--primary-light)',
+                          border: '2px solid var(--primary-light)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontWeight: 800,
-                          fontSize: '1.2rem',
+                          fontWeight: 600,
+                          fontSize: '1.15rem',
                           color: 'var(--primary-light)',
                           overflow: 'hidden',
-                          flexShrink: 0,
-                          boxShadow: '0 4px 14px rgba(16, 185, 129, 0.2)'
+                          flexShrink: 0
                         }}>
                           {dept.lead_photo ? (
                             <img src={dept.lead_photo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
@@ -335,7 +334,7 @@ export default function DepartmentsView({ showToast, onRefreshStats }) {
                         </div>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--primary-light)', fontWeight: 800, letterSpacing: '0.04em' }}>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--primary-light)', fontWeight: 600 }}>
                               Department Lead
                             </span>
                             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: dept.lead_name ? 'var(--primary-light)' : 'var(--text-subtle)' }} />
@@ -379,16 +378,15 @@ export default function DepartmentsView({ showToast, onRefreshStats }) {
                           aspectRatio: '1 / 1',
                           borderRadius: '50%',
                           background: 'var(--bg-surface-elevated)',
-                          border: '2.5px solid #38bdf8',
+                          border: '2px solid var(--border-subtle)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontWeight: 800,
-                          fontSize: '1.2rem',
-                          color: '#38bdf8',
+                          fontWeight: 600,
+                          fontSize: '1.15rem',
+                          color: 'var(--text-main)',
                           overflow: 'hidden',
-                          flexShrink: 0,
-                          boxShadow: '0 4px 14px rgba(56, 189, 248, 0.2)'
+                          flexShrink: 0
                         }}>
                           {(dept.co_lead_1_photo || dept.co_lead_photo) ? (
                             <img src={dept.co_lead_1_photo || dept.co_lead_photo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
@@ -396,7 +394,7 @@ export default function DepartmentsView({ showToast, onRefreshStats }) {
                         </div>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: '#38bdf8', fontWeight: 800, letterSpacing: '0.04em' }}>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                               Co-Lead 1
                             </span>
                             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: (dept.co_lead_1_name || dept.co_lead_name) ? '#38bdf8' : 'var(--text-subtle)' }} />
@@ -440,16 +438,15 @@ export default function DepartmentsView({ showToast, onRefreshStats }) {
                           aspectRatio: '1 / 1',
                           borderRadius: '50%',
                           background: 'var(--bg-surface-elevated)',
-                          border: '2.5px solid #c084fc',
+                          border: '2px solid var(--border-subtle)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontWeight: 800,
-                          fontSize: '1.2rem',
-                          color: '#c084fc',
+                          fontWeight: 600,
+                          fontSize: '1.15rem',
+                          color: 'var(--text-main)',
                           overflow: 'hidden',
-                          flexShrink: 0,
-                          boxShadow: '0 4px 14px rgba(168, 85, 247, 0.2)'
+                          flexShrink: 0
                         }}>
                           {dept.co_lead_2_photo ? (
                             <img src={dept.co_lead_2_photo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
@@ -457,7 +454,7 @@ export default function DepartmentsView({ showToast, onRefreshStats }) {
                         </div>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: '#c084fc', fontWeight: 800, letterSpacing: '0.04em' }}>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                               Co-Lead 2
                             </span>
                             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: dept.co_lead_2_name ? '#c084fc' : 'var(--text-subtle)' }} />

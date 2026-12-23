@@ -95,7 +95,7 @@ export default function TopHeader({
             >
               <img src="/stic_logo.png" alt="CSE – STIC" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
             </div>
-            <span style={{ fontWeight: 800, fontSize: isMobile ? '0.92rem' : '1rem', color: 'var(--text-main)', letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>
+            <span style={{ fontWeight: 600, fontSize: isMobile ? '0.92rem' : '0.98rem', color: 'var(--text-main)', letterSpacing: '-0.015em', whiteSpace: 'nowrap' }}>
               CSE – STIC
             </span>
           </div>
@@ -273,7 +273,7 @@ export default function TopHeader({
                   style={{ width: '18px', height: '18px', objectFit: 'contain' }}
                 />
               ) : (
-                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)' }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--primary)' }}>
                   {currentUser?.full_name ? currentUser.full_name.charAt(0).toUpperCase() : 'U'}
                 </span>
               )}

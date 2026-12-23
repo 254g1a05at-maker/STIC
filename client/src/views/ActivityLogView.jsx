@@ -413,18 +413,18 @@ export default function ActivityLogView({ showToast }) {
           <div
             style={{
               padding: '8px 14px',
-              borderRadius: '6px',
-              background: '#0a0a0d',
-              border: '1.5px solid #ea580c',
+              borderRadius: '8px',
+              background: 'var(--bg-surface-elevated)',
+              border: '1px solid var(--border-subtle)',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              fontSize: '0.85rem'
+              fontSize: '0.84rem'
             }}
           >
-            <Clock size={15} color="#34d399" />
-            <span style={{ color: '#94a3b8', fontWeight: 600 }}>Live IST:</span>
-            <span style={{ color: '#38bdf8', fontFamily: 'monospace', fontWeight: 700 }}>
+            <Clock size={15} color="#22c55e" />
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Live IST:</span>
+            <span className="tabular-nums" style={{ color: 'var(--text-main)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               {currentIST || 'Loading IST...'}
             </span>
           </div>
@@ -458,9 +458,9 @@ export default function ActivityLogView({ showToast }) {
       {/* 2. Filter Toolbar */}
       <div
         style={{
-          background: '#0a0a0d',
-          border: '1.5px solid #ea580c',
-          borderRadius: '8px',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: '10px',
           padding: '14px 18px',
           marginBottom: '18px'
         }}
@@ -670,11 +670,11 @@ export default function ActivityLogView({ showToast }) {
       {/* 3. Main Activity Log Table */}
       <div
         style={{
-          background: '#08080a',
-          border: '1.5px solid #ea580c',
-          borderRadius: '8px',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: '10px',
           overflow: 'hidden',
-          boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)'
+          boxShadow: 'var(--shadow-sm)'
         }}
       >
         <div style={{ overflowX: 'auto' }}>

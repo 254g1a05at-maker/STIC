@@ -239,7 +239,7 @@ export default function SponsorsView({ showToast, allPrograms, openAddTrigger, o
                     <td>
                       <span className="badge badge-info">{s.sponsorship_type}</span>
                     </td>
-                    <td style={{ fontWeight: 800, color: '#34d399', fontSize: '0.95rem' }}>
+                    <td className="tabular-nums" style={{ fontWeight: 600, color: '#22c55e', fontSize: '0.94rem' }}>
                       {formatINR(s.amount)}
                     </td>
                     <td style={{ fontSize: '0.82rem' }}>

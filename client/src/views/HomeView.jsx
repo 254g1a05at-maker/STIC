@@ -6,7 +6,6 @@ import {
   Award,
   Target,
   Compass,
-  Cpu,
   CheckCircle2,
   Upload,
   RefreshCw,
@@ -20,12 +19,16 @@ import {
   Users,
   Building2,
   MapPin,
+  ChevronLeft,
   ChevronRight,
+  Download,
   ShieldCheck,
   Sun,
   Moon
 } from 'lucide-react';
-import { api } from '../api';
+import { api, authState } from '../api';
+import SRITLogo from '../components/SRITLogo';
+import ShowcasePhotoCarousel from '../components/ShowcasePhotoCarousel';
 
 const STATUS_BADGE_CLASS = {
   Completed: 'badge-success',
@@ -70,28 +73,32 @@ function OutcomeRing({ score = 90 }) {
   );
 }
 
-function NeuralOrbGraphic() {
+function YearlyTimetablePlaceholder() {
+  const quarters = [
+    { q: 'Q1', months: 'Jan – Mar', focus: 'Onboarding · AI Bootcamp · Ideathon' },
+    { q: 'Q2', months: 'Apr – Jun', focus: 'Open-Source Sprint · Research Lab' },
+    { q: 'Q3', months: 'Jul – Sep', focus: 'Orientation · Cloud AI · EcoTech Hackathon' },
+    { q: 'Q4', months: 'Oct – Dec', focus: 'Patent Clinic · Demo Day · Annual Review' }
+  ];
   return (
-    <div className="home-neural-graphic" aria-hidden="true">
-      <svg viewBox="0 0 260 260" width="220" height="220" className="home-neural-svg">
-        <defs>
-          <radialGradient id="sticCoreGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#fb923c" stopOpacity="0.45" />
-            <stop offset="60%" stopColor="#ea580c" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#ea580c" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="130" cy="130" r="118" fill="url(#sticCoreGlow)" />
-        <circle cx="130" cy="130" r="102" fill="none" stroke="rgba(234, 88, 12, 0.35)" strokeWidth="1.2" strokeDasharray="6 6" className="home-orbit-slow" />
-        <circle cx="130" cy="130" r="76" fill="none" stroke="rgba(249, 115, 22, 0.5)" strokeWidth="1.5" strokeDasharray="18 8" className="home-orbit-reverse" />
-        <circle cx="130" cy="130" r="48" fill="none" stroke="#ea580c" strokeWidth="2" opacity="0.8" />
-        <circle cx="130" cy="28" r="5" fill="#fb923c" />
-        <circle cx="206" cy="130" r="4.5" fill="#ea580c" />
-        <circle cx="54" cy="130" r="4.5" fill="#fdba74" />
-        <circle cx="130" cy="232" r="5" fill="#ea580c" />
-      </svg>
-      <div className="home-neural-center-emblem">
+    <div className="home-tt-stage-preview" aria-label="Yearly Timetable Preview">
+      <div className="home-tt-stage-badge">
         <img src="/stic_logo.png" alt="CSE – STIC" />
+        <div>
+          <strong>ANNUAL TIMETABLE</strong>
+          <span>Jan – Dec Academic Roadmap</span>
+        </div>
+      </div>
+      <div className="home-tt-mini-list">
+        {quarters.map((item) => (
+          <div key={item.q} className="home-tt-mini-row">
+            <span className="home-tt-mini-q">{item.q}</span>
+            <div className="home-tt-mini-info">
+              <strong>{item.months}</strong>
+              <span>{item.focus}</span>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -105,11 +112,14 @@ export default function HomeView({
   setSelectedProgramId,
   showToast,
   theme,
-  onToggleTheme
+  onToggleTheme,
+  viewMode = 'auto'
 }) {
-  const [loading, setLoading] = useState(true);
+  const [currentUser, setCurrentUser] = useState(() => authState.getUser());
+  const [galleryLoading, setGalleryLoading] = useState(true);
+  const [galleryError, setGalleryError] = useState('');
   const [heroPicture, setHeroPicture] = useState(null);
-  const [gallery, setGallery] = useState([]);
+  const [galleryPhotos, setGalleryPhotos] = useState([]);
   const [achievements, setAchievements] = useState([]);
   const [actionPlan, setActionPlan] = useState([]);
   const [outcomes, setOutcomes] = useState([]);
@@ -121,9 +131,11 @@ export default function HomeView({
   const [heroBusy, setHeroBusy] = useState(false);
   const [isPostPicOpen, setIsPostPicOpen] = useState(false);
   const [editingPicItem, setEditingPicItem] = useState(null);
-  const [picForm, setPicForm] = useState({ title: '', caption: '', tag: 'Featured', file: null, previewUrl: '' });
+  const [picForm, setPicForm] = useState({ caption: '', program_id: '', file: null, previewUrl: '' });
   const [picSaving, setPicSaving] = useState(false);
   const [lightboxPic, setLightboxPic] = useState(null);
+
+  const canManagePhotos = !currentUser?.is_website_handler || currentUser?.permissions?.manage_photos !== false;
 
   // Content editors (Achievements & Outcomes)
   const [isAchModalOpen, setIsAchModalOpen] = useState(false);
@@ -143,26 +155,115 @@ export default function HomeView({
   const outcomesRef = useRef(null);
   const galleryRef = useRef(null);
 
-  useEffect(() => {
-    loadShowcase();
-  }, []);
+  const normalizeVisibleGalleryPhotos = (rawList) => {
+    if (!Array.isArray(rawList)) return [];
+    const seenIds = new Set();
+    const visible = [];
+    for (const item of rawList) {
+      const resolvedUrl = item?.photo_url || item?.url || item?.image_url || '';
+      if (!item || !resolvedUrl) continue;
+      // Respect any explicit visibility flags on photo records
+      if (
+        item.is_visible === 0 ||
+        item.is_visible === false ||
+        item.is_hidden === 1 ||
+        item.is_hidden === true ||
+        item.visibility === 'private' ||
+        item.visibility === 'hidden'
+      ) {
+        continue;
+      }
+      if (item.id !== undefined && item.id !== null) {
+        const idKey = String(item.id);
+        if (seenIds.has(idKey)) continue;
+        seenIds.add(idKey);
+      }
+      visible.push(item.photo_url ? item : { ...item, photo_url: resolvedUrl });
+    }
+    return visible;
+  };
 
   const loadShowcase = async () => {
     try {
-      setLoading(true);
       const res = await api.getHomeShowcase();
       const d = res?.data || {};
       setHeroPicture(d.home_hero_picture || null);
-      setGallery(Array.isArray(d.home_gallery) ? d.home_gallery : []);
       setAchievements(Array.isArray(d.achievements) ? d.achievements : []);
       setActionPlan(Array.isArray(d.action_plan) ? d.action_plan : []);
       setOutcomes(Array.isArray(d.outcomes) ? d.outcomes : []);
     } catch (err) {
       if (showToast) showToast('error', 'Home Showcase Error', err.message || 'Could not load Home Showcase.');
-    } finally {
-      setLoading(false);
     }
   };
+
+  const syncGalleryPhotos = async (showSpinner = false) => {
+    try {
+      if (showSpinner) setGalleryLoading(true);
+      setGalleryError('');
+      // Reuse the exact same Photo Gallery API endpoint & parameters as PhotosView
+      const photosRes = await api.getPhotos({});
+      const nextList = normalizeVisibleGalleryPhotos(photosRes?.data || []);
+      setGalleryPhotos((prev) => {
+        if (
+          prev.length === nextList.length &&
+          prev.every(
+            (p, idx) =>
+              p.id === nextList[idx].id &&
+              p.photo_url === nextList[idx].photo_url &&
+              p.caption === nextList[idx].caption &&
+              p.program_id === nextList[idx].program_id
+          )
+        ) {
+          return prev;
+        }
+        return nextList;
+      });
+    } catch (err) {
+      setGalleryError(err?.message || 'Unable to load Photo Gallery.');
+    } finally {
+      if (showSpinner) setGalleryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadShowcase();
+    syncGalleryPhotos(true);
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      syncGalleryPhotos(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    const handleUserUpdated = (e) => {
+      setCurrentUser(e?.detail || authState.getUser());
+    };
+    const handlePhotosUpdated = () => {
+      syncGalleryPhotos();
+    };
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncGalleryPhotos();
+      }
+    };
+
+    window.addEventListener('stic_user_updated', handleUserUpdated);
+    window.addEventListener('stic_photos_updated', handlePhotosUpdated);
+    window.addEventListener('focus', syncGalleryPhotos);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const pollTimer = setInterval(syncGalleryPhotos, 15000);
+
+    return () => {
+      window.removeEventListener('stic_user_updated', handleUserUpdated);
+      window.removeEventListener('stic_photos_updated', handlePhotosUpdated);
+      window.removeEventListener('focus', syncGalleryPhotos);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      clearInterval(pollTimer);
+    };
+  }, []);
 
   const scrollToSection = (ref) => {
     ref?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -201,20 +302,23 @@ export default function HomeView({
     }
   };
 
-  // Gallery Picture Post / Replace / Delete
+  // Gallery Picture Post / Replace / Delete (Synced directly with Photo Gallery API)
   const openPostGalleryModal = (item = null) => {
+    if (!canManagePhotos) {
+      showToast?.('error', 'Permission Restricted', 'Your account does not have permission to manage photos.');
+      return;
+    }
     if (item) {
       setEditingPicItem(item);
       setPicForm({
-        title: item.title || '',
         caption: item.caption || '',
-        tag: item.tag || 'Featured',
+        program_id: item.program_id ? String(item.program_id) : '',
         file: null,
-        previewUrl: item.url
+        previewUrl: item.photo_url
       });
     } else {
       setEditingPicItem(null);
-      setPicForm({ title: '', caption: '', tag: 'Featured', file: null, previewUrl: '' });
+      setPicForm({ caption: '', program_id: '', file: null, previewUrl: '' });
     }
     setIsPostPicOpen(true);
   };
@@ -226,52 +330,82 @@ export default function HomeView({
     setPicForm((prev) => ({
       ...prev,
       file: f,
-      previewUrl: url,
-      title: prev.title || f.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ')
+      previewUrl: url
     }));
   };
 
   const handleSaveGalleryPicture = async (e) => {
     e.preventDefault();
+    if (!canManagePhotos) return;
     if (!editingPicItem && !picForm.file) {
-      showToast('error', 'Picture Required', 'Please select a picture file to post.');
+      showToast?.('error', 'Picture Required', 'Please select a picture file to upload.');
       return;
     }
 
     try {
       setPicSaving(true);
-      const fd = new FormData();
-      if (picForm.file) fd.append('picture', picForm.file);
-      fd.append('title', picForm.title.trim() || 'CSE–STIC Spotlight');
-      fd.append('caption', picForm.caption.trim());
-      fd.append('tag', picForm.tag.trim() || 'Featured');
+      const selectedProg = (allPrograms || []).find((p) => String(p.id) === String(picForm.program_id));
 
-      if (editingPicItem) {
-        const res = await api.replaceHomeGalleryPicture(editingPicItem.id, fd);
-        setGallery(res.gallery || []);
-        showToast('success', 'Picture Replaced', 'Showcase picture updated on Home page.');
+      if (editingPicItem && !picForm.file) {
+        await api.updatePhoto(editingPicItem.id, {
+          caption: picForm.caption.trim(),
+          program_id: picForm.program_id ? Number(picForm.program_id) : null
+        });
+        showToast?.('success', 'Photo Updated', 'Gallery photo details updated and synced.');
       } else {
-        const res = await api.addHomeGalleryPicture(fd);
-        setGallery(res.gallery || []);
-        showToast('success', 'Picture Posted', 'New picture added to Home page showcase.');
+        const fd = new FormData();
+        if (picForm.program_id) {
+          fd.append('program_id', picForm.program_id);
+          if (selectedProg?.program_code) fd.append('program_code', selectedProg.program_code);
+        }
+        fd.append('caption', picForm.caption.trim());
+        fd.append('photo', picForm.file);
+
+        await api.uploadPhotos(fd);
+
+        if (editingPicItem) {
+          await api.deletePhoto(editingPicItem.id);
+          showToast?.('success', 'Picture Replaced', 'Photo replaced in the Photo Gallery and Home Showcase.');
+        } else {
+          showToast?.('success', 'Picture Uploaded', 'Added to Photo Gallery and synced to Home Showcase.');
+        }
       }
+
       setIsPostPicOpen(false);
+      await syncGalleryPhotos();
     } catch (err) {
-      showToast('error', 'Save Failed', err.message || 'Could not save picture.');
+      showToast?.('error', 'Save Failed', err.message || 'Could not save picture.');
     } finally {
       setPicSaving(false);
     }
   };
 
   const handleDeleteGalleryPicture = async (item) => {
-    if (!window.confirm(`Delete "${item.title}" from the Home showcase?`)) return;
+    if (!canManagePhotos) return;
+    const label = (item.caption || '').trim() || item.program_name || 'this photo';
+    if (!window.confirm(`Delete "${label}" from the Photo Gallery and Home Showcase?`)) return;
     try {
-      const res = await api.deleteHomeGalleryPicture(item.id);
-      setGallery(res.gallery || []);
-      showToast('success', 'Picture Deleted', 'Removed from Home showcase.');
+      await api.deletePhoto(item.id);
+      if (lightboxPic?.photoId === item.id) setLightboxPic(null);
+      await syncGalleryPhotos();
+      showToast?.('success', 'Picture Deleted', 'Removed from Photo Gallery and Home Showcase.');
     } catch (err) {
-      showToast('error', 'Delete Failed', err.message || 'Could not delete picture.');
+      showToast?.('error', 'Delete Failed', err.message || 'Could not delete picture.');
     }
+  };
+
+  const openCarouselLightbox = (photo) => {
+    if (!photo) return;
+    const title = (photo.caption || '').trim() || photo.program_name || 'CSE–STIC Highlight';
+    const caption = photo.program_name
+      ? `${photo.program_name}${photo.program_code ? ` (${photo.program_code})` : ''}`
+      : 'Photo Gallery Archive';
+    setLightboxPic({
+      photoId: photo.id,
+      url: photo.photo_url,
+      title,
+      caption
+    });
   };
 
   // Persist structured Home Showcase content
@@ -366,27 +500,34 @@ export default function HomeView({
       />
 
       {/* ================================================================ */}
-      {/* 1. MNC AI COMMAND HERO (INSTITUTION + CLUB IDENTITY + SPOTLIGHT) */}
+      {/* 1. MNC AI COMMAND HERO (INSTITUTION + CLUB IDENTITY + TIMETABLE) */}
       {/* ================================================================ */}
       <section className="home-hero-shell">
         <div className="home-hero-grid-bg" aria-hidden="true" />
 
+        {/* Top Institutional Bar with Right-Top Dashboard SRIT Logo */}
+        <div className="home-hero-top-bar">
+          <div className="home-college-pill">
+            <img src="/srit_wing_graphic_dark.png" alt="SRIT" className="home-college-wing-dark" />
+            <img src="/srit_wing_graphic_light.png" alt="SRIT" className="home-college-wing-light" />
+            <span>SRINIVASA RAMANUJAN INSTITUTE OF TECHNOLOGY (AUTONOMOUS) · ANANTAPUR</span>
+          </div>
+
+          <div className="home-hero-srit-corner" title="Srinivasa Ramanujan Institute of Technology (SRIT)">
+            <SRITLogo height={34} />
+          </div>
+        </div>
+
         <div className="home-hero-content">
           {/* Left Narrative & AI Navigation Matrix */}
           <div className="home-hero-left">
-            <div className="home-college-pill">
-              <img src="/srit_wing_graphic_dark.png" alt="SRIT" className="home-college-wing-dark" />
-              <img src="/srit_wing_graphic_light.png" alt="SRIT" className="home-college-wing-light" />
-              <span>SRINIVASA RAMANUJAN INSTITUTE OF TECHNOLOGY (AUTONOMOUS) · ANANTAPUR</span>
-            </div>
-
             <div className="home-ai-status-line">
               <span className="home-pulse-dot" />
               <span>CSE – STIC NEURAL ENTERPRISE HUB · INNOVATE • SUSTAIN • IMPACT</span>
             </div>
 
             <h1 className="home-hero-title">
-              Sustainable Technology &amp;{' '}
+              <span className="home-hero-title-green">Sustainable Technology</span> &amp;{' '}
               <span className="home-hero-title-accent">Innovation Club</span>
             </h1>
 
@@ -449,31 +590,31 @@ export default function HomeView({
             </div>
           </div>
 
-          {/* Right: Spotlight Picture Frame OR Animated Neural Orb + Post/Replace/Delete */}
+          {/* Right: Portrait Yearly Timetable Card (Post/Replace/Delete Picture) */}
           <div className="home-hero-right">
             <div className="home-spotlight-card">
               <div className="home-spotlight-topbar">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <Cpu size={14} color="#ea580c" />
-                  <span>{heroPicture ? 'CLUB SPOTLIGHT VISUAL' : 'STIC AI CORE VISUALIZER'}</span>
+                  <CalendarDays size={14} color="#ea580c" />
+                  <span>YEARLY TIMETABLE</span>
                 </div>
-                <span className="home-live-tag">{heroPicture ? 'MEDIA ACTIVE' : 'LIVE TELEMETRY'}</span>
+                <span className="home-live-tag">{heroPicture ? 'POSTED' : 'SCHEDULE'}</span>
               </div>
 
               <div className="home-spotlight-stage">
                 {heroPicture ? (
                   <img
                     src={heroPicture}
-                    alt="CSE–STIC Spotlight"
+                    alt="CSE–STIC Yearly Timetable"
                     className="home-spotlight-img"
-                    onClick={() => setLightboxPic({ url: heroPicture, title: 'CSE – STIC Spotlight Picture', caption: 'Srinivasa Ramanujan Institute of Technology' })}
+                    onClick={() => setLightboxPic({ url: heroPicture, title: 'CSE – STIC Yearly Timetable', caption: 'Srinivasa Ramanujan Institute of Technology' })}
                   />
                 ) : (
-                  <NeuralOrbGraphic />
+                  <YearlyTimetablePlaceholder />
                 )}
               </div>
 
-              {/* Direct Post / Replace / Delete Controls on the Home Spotlight Picture */}
+              {/* Direct Post / Replace / Delete Controls for Yearly Timetable Picture */}
               <div className="home-spotlight-actions">
                 <button
                   type="button"
@@ -490,7 +631,7 @@ export default function HomeView({
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
-                      onClick={() => setLightboxPic({ url: heroPicture, title: 'CSE – STIC Spotlight Picture', caption: 'SRIT CSE–STIC' })}
+                      onClick={() => setLightboxPic({ url: heroPicture, title: 'CSE – STIC Yearly Timetable', caption: 'SRIT CSE–STIC' })}
                     >
                       <Eye size={13} /> View
                     </button>
@@ -550,66 +691,63 @@ export default function HomeView({
       </section>
 
       {/* ================================================================ */}
-      {/* 2. SPOTLIGHT PICTURES SHOWCASE (POST, REPLACE & DELETE ANYTIME)  */}
+      {/* 2. SPOTLIGHT PICTURES CAROUSEL (SYNCED WITH PHOTO GALLERY DB)    */}
       {/* ================================================================ */}
       <section ref={galleryRef} className="home-section">
         <div className="home-section-header">
           <div>
             <div className="home-section-eyebrow">
-              <ImagePlus size={14} /> VISUAL SHOWCASE GALLERY
+              <ImagePlus size={14} /> Visual Showcase Gallery
             </div>
             <h2>Club Highlights &amp; Showcase Pictures</h2>
-            <p>Post event highlights, awards, group portraits, or banners here—replace or delete any picture anytime.</p>
+            <p>
+              Synced live with the club Photo Gallery — swipe, drag, or click any photo for fullscreen view.
+            </p>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => openPostGalleryModal(null)}>
-            <Plus size={15} /> Post New Picture
-          </button>
+          {canManagePhotos && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => openPostGalleryModal(null)}>
+              <Plus size={15} /> Post New Picture
+            </button>
+          )}
         </div>
 
-        {loading ? (
+        {galleryLoading ? (
           <div className="stic-card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            Loading showcase...
+            Loading showcase photos...
           </div>
-        ) : gallery.length === 0 ? (
-          <div className="home-empty-dropzone" onClick={() => openPostGalleryModal(null)}>
-            <ImagePlus size={34} color="#ea580c" style={{ margin: '0 auto 10px' }} />
-            <h4>Post Your First Club Highlight Picture</h4>
-            <p>Showcase awards, team moments, hackathons, or SRIT CSE–STIC banners directly on your Home Page.</p>
-            <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: '12px' }}>
-              <Upload size={14} /> Post Picture
+        ) : galleryError ? (
+          <div className="stic-card" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
+            <p style={{ margin: '0 0 12px' }}>{galleryError}</p>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => syncGalleryPhotos(true)}>
+              <RefreshCw size={14} /> Retry Loading Gallery
             </button>
           </div>
+        ) : galleryPhotos.length === 0 ? (
+          canManagePhotos ? (
+            <div className="home-empty-dropzone" onClick={() => openPostGalleryModal(null)}>
+              <ImagePlus size={34} color="#ea580c" style={{ margin: '0 auto 10px' }} />
+              <h4>Post Your First Club Highlight Picture</h4>
+              <p>Upload photos to your Photo Gallery to showcase awards, team moments, and events here.</p>
+              <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: '12px' }}>
+                <Upload size={14} /> Post Picture
+              </button>
+            </div>
+          ) : (
+            <div className="stic-card" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No showcase photos available in the Photo Gallery yet.
+            </div>
+          )
         ) : (
-          <div className="home-gallery-grid">
-            {gallery.map((item) => (
-              <article key={item.id} className="home-gallery-card">
-                <div className="home-gallery-img-wrap" onClick={() => setLightboxPic(item)}>
-                  <img src={item.url} alt={item.title} />
-                  <span className="home-gallery-tag">{item.tag || 'Featured'}</span>
-                </div>
-                <div className="home-gallery-body">
-                  <h4>{item.title}</h4>
-                  {item.caption && <p>{item.caption}</p>}
-                  <div className="home-gallery-actions">
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => openPostGalleryModal(item)}
-                    >
-                      <RefreshCw size={13} /> Replace
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => handleDeleteGalleryPicture(item)}
-                    >
-                      <Trash2 size={13} /> Delete
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+          <ShowcasePhotoCarousel
+            photos={galleryPhotos}
+            viewMode={viewMode}
+            canManage={canManagePhotos}
+            paused={Boolean(lightboxPic)}
+            onPreview={openCarouselLightbox}
+            onReplace={(photo) => openPostGalleryModal(photo)}
+            onDelete={(photo) => handleDeleteGalleryPicture(photo)}
+            onOpenGallery={() => setView('photos')}
+          />
         )}
       </section>
 
@@ -857,60 +995,50 @@ export default function HomeView({
         <div className="modal-overlay" onClick={() => !picSaving && setIsPostPicOpen(false)}>
           <div className="modal-card" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{editingPicItem ? 'Replace Showcase Picture' : 'Post Showcase Picture'}</h3>
+              <h3>{editingPicItem ? 'Replace or Edit Photo' : 'Upload Photo to Showcase Gallery'}</h3>
               <button className="btn-icon" onClick={() => !picSaving && setIsPostPicOpen(false)}><X size={16} /></button>
             </div>
             <form onSubmit={handleSaveGalleryPicture}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div className="form-group">
-                  <label className="form-label">Picture File {editingPicItem ? '(Choose new file to replace image)' : '*'}</label>
+                  <label className="form-label">Select Program (Optional)</label>
+                  <select
+                    className="form-control"
+                    value={picForm.program_id}
+                    disabled={picSaving}
+                    onChange={(e) => setPicForm({ ...picForm, program_id: e.target.value })}
+                  >
+                    <option value="">General STIC Club Archive</option>
+                    {(allPrograms || []).map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.program_code})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Picture File {editingPicItem ? '(Optional: choose file to replace)' : '*'}</label>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                     className="form-control"
+                    disabled={picSaving}
                     onChange={handleGalleryFileSelect}
                   />
                 </div>
 
                 {picForm.previewUrl && (
-                  <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1.5px solid #ea580c', maxHeight: '190px' }}>
-                    <img src={picForm.previewUrl} alt="Preview" style={{ width: '100%', height: '180px', objectFit: 'cover', display: 'block' }} />
+                  <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', padding: '6px', textAlign: 'center' }}>
+                    <img src={picForm.previewUrl} alt="Preview" style={{ maxWidth: '100%', maxHeight: '190px', objectFit: 'contain', display: 'block', margin: '0 auto', borderRadius: '6px' }} />
                   </div>
                 )}
 
                 <div className="form-group">
-                  <label className="form-label">Title *</label>
+                  <label className="form-label">Title / Caption (Optional)</label>
                   <input
                     type="text"
-                    required
                     className="form-control"
+                    disabled={picSaving}
                     placeholder="e.g. EcoTech Hackathon Winners 2026"
-                    value={picForm.title}
-                    onChange={(e) => setPicForm({ ...picForm, title: e.target.value })}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Category Tag</label>
-                  <select
-                    className="form-control"
-                    value={picForm.tag}
-                    onChange={(e) => setPicForm({ ...picForm, tag: e.target.value })}
-                  >
-                    <option value="Featured">Featured</option>
-                    <option value="Achievement">Achievement</option>
-                    <option value="Event Highlight">Event Highlight</option>
-                    <option value="Team Showcase">Team Showcase</option>
-                    <option value="Innovation">Innovation</option>
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Caption (Optional)</label>
-                  <textarea
-                    rows={2}
-                    className="form-textarea"
-                    placeholder="Short description of this picture..."
                     value={picForm.caption}
                     onChange={(e) => setPicForm({ ...picForm, caption: e.target.value })}
                   />
@@ -919,7 +1047,7 @@ export default function HomeView({
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" disabled={picSaving} onClick={() => setIsPostPicOpen(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={picSaving}>
-                  {picSaving ? 'Saving...' : editingPicItem ? 'Replace / Save Picture' : 'Post Picture'}
+                  {picSaving ? 'Saving...' : editingPicItem ? 'Save Changes' : 'Upload to Gallery'}
                 </button>
               </div>
             </form>
@@ -927,26 +1055,93 @@ export default function HomeView({
         </div>
       )}
 
-      {lightboxPic && (
-        <div className="modal-overlay" onClick={() => setLightboxPic(null)}>
-          <div className="modal-card modal-lg" style={{ maxWidth: '780px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>{lightboxPic.title || 'Home Showcase Picture'}</h3>
-              <button className="btn-icon" onClick={() => setLightboxPic(null)}><X size={16} /></button>
-            </div>
-            <div className="modal-body" style={{ textAlign: 'center' }}>
-              <img
-                src={lightboxPic.url}
-                alt={lightboxPic.title}
-                style={{ maxWidth: '100%', maxHeight: '68vh', borderRadius: '12px', border: '1.5px solid #ea580c' }}
-              />
-              {lightboxPic.caption && (
-                <p style={{ marginTop: '12px', color: 'var(--text-muted)', fontSize: '0.9rem' }}>{lightboxPic.caption}</p>
-              )}
+      {lightboxPic && (() => {
+        const currentLbIdx = lightboxPic.photoId
+          ? galleryPhotos.findIndex((p) => p.id === lightboxPic.photoId)
+          : -1;
+        const hasGalleryNav = currentLbIdx !== -1 && galleryPhotos.length > 1;
+        const navigateLightbox = (delta) => {
+          if (!hasGalleryNav) return;
+          const nextIdx = (currentLbIdx + delta + galleryPhotos.length) % galleryPhotos.length;
+          openCarouselLightbox(galleryPhotos[nextIdx]);
+        };
+
+        return (
+          <div
+            className="modal-overlay showcase-fullscreen-overlay"
+            onClick={() => setLightboxPic(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setLightboxPic(null);
+              if (e.key === 'ArrowLeft') navigateLightbox(-1);
+              if (e.key === 'ArrowRight') navigateLightbox(1);
+            }}
+            tabIndex={0}
+          >
+            <div className="showcase-fullscreen-dialog" onClick={(e) => e.stopPropagation()}>
+              <div className="showcase-fullscreen-header">
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                    {lightboxPic.title || 'Home Showcase Picture'}
+                  </h3>
+                  {lightboxPic.caption && (
+                    <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      {lightboxPic.caption}
+                    </p>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  {hasGalleryNav && (
+                    <span className="showcase-counter-pill tabular-nums">
+                      {String(currentLbIdx + 1).padStart(2, '0')} / {String(galleryPhotos.length).padStart(2, '0')}
+                    </span>
+                  )}
+                  <a
+                    href={lightboxPic.url}
+                    download
+                    className="btn btn-outline btn-sm"
+                    title="Download original picture"
+                  >
+                    <Download size={14} /> Download
+                  </a>
+                  <button type="button" className="btn-icon" onClick={() => setLightboxPic(null)} aria-label="Close fullscreen preview">
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="showcase-fullscreen-stage">
+                {hasGalleryNav && (
+                  <button
+                    type="button"
+                    className="showcase-carousel-arrow prev"
+                    onClick={() => navigateLightbox(-1)}
+                    aria-label="Previous photo"
+                  >
+                    <ChevronLeft size={22} />
+                  </button>
+                )}
+
+                <img
+                  src={lightboxPic.url}
+                  alt={lightboxPic.title || 'STIC Showcase Photo'}
+                  className="showcase-fullscreen-img"
+                />
+
+                {hasGalleryNav && (
+                  <button
+                    type="button"
+                    className="showcase-carousel-arrow next"
+                    onClick={() => navigateLightbox(1)}
+                    aria-label="Next photo"
+                  >
+                    <ChevronRight size={22} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {isAchModalOpen && (
         <div className="modal-overlay" onClick={() => setIsAchModalOpen(false)}>

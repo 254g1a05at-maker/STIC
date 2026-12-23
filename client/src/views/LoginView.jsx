@@ -394,10 +394,10 @@ export default function LoginView({
             maxWidth: isMobile ? '400px' : '388px',
             width: '100%',
             padding: isMobile ? '24px 20px' : '28px 26px',
-            borderRadius: '22px',
-            background: theme === 'light' ? 'rgba(255, 255, 255, 0.98)' : 'rgba(8, 8, 10, 0.96)',
-            border: theme === 'light' ? '2px solid #ea580c' : '1.5px solid #ea580c',
-            boxShadow: theme === 'light' ? '0 20px 50px rgba(15, 23, 42, 0.06)' : '0 20px 50px rgba(0, 0, 0, 0.35)'
+            borderRadius: '16px',
+            background: theme === 'light' ? '#ffffff' : '#101013',
+            border: '1px solid var(--border-subtle)',
+            boxShadow: 'var(--shadow-lg)'
           }}
         >
           {/* Mobile Header Banner with Logo */}
@@ -424,10 +424,10 @@ export default function LoginView({
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               </div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.02em', margin: 0 }}>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 600, color: 'var(--text-main)', letterSpacing: '-0.02em', margin: 0 }}>
                 CSE – STIC
               </h2>
-              <p style={{ fontSize: '0.78rem', color: 'var(--primary-light)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700, margin: '2px 0 0' }}>
+              <p style={{ fontSize: '0.78rem', color: 'var(--primary)', letterSpacing: '0.02em', fontWeight: 500, margin: '2px 0 0' }}>
                 Innovate • Sustain • Impact
               </p>
             </div>
@@ -451,21 +451,20 @@ export default function LoginView({
               }}
             >
               <Shield size={13} />
-              <span>STIC MEMBER LOGIN · 12 OFFICIAL ROLES</span>
+              <span>STIC Member Login · 12 Official Roles</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '8px' }}>
               <img
                 src="/stic_logo.png"
                 alt="STIC Logo"
                 style={{
-                  width: '50px',
-                  height: '50px',
-                  objectFit: 'contain',
-                  filter: 'drop-shadow(0 4px 12px rgba(16, 185, 129, 0.35))'
+                  width: '48px',
+                  height: '48px',
+                  objectFit: 'contain'
                 }}
               />
-              <h1 className="split-login-title" style={{ margin: 0, fontSize: '1.75rem' }}>
-                {forgotMode ? 'RESET PASSWORD' : 'MEMBER LOGIN'}
+              <h1 className="split-login-title" style={{ margin: 0, fontSize: '1.6rem', fontWeight: 600 }}>
+                {forgotMode ? 'Reset Password' : 'Member Login'}
               </h1>
             </div>
             <p className="split-login-subtitle" style={{ fontSize: '0.88rem', margin: 0 }}>
@@ -626,9 +625,10 @@ export default function LoginView({
                           background: 'var(--bg-input)',
                           color: 'var(--text-main)',
                           fontSize: '1.25rem',
-                          fontWeight: 800,
+                          fontWeight: 600,
                           letterSpacing: '0.35em',
-                          fontFamily: 'monospace'
+                          fontFamily: 'var(--font-mono)',
+                          fontVariantNumeric: 'tabular-nums'
                         }}
                         placeholder="000000"
                         value={otpCode}
@@ -956,10 +956,10 @@ export default function LoginView({
               className="split-login-submit-btn"
               disabled={loading}
               style={{
-                height: '50px',
-                borderRadius: '12px',
-                fontSize: '0.95rem',
-                fontWeight: 800,
+                height: '48px',
+                borderRadius: '10px',
+                fontSize: '0.94rem',
+                fontWeight: 600,
                 background: selectedRole === 'HOD' ? 'linear-gradient(135deg, #eab308 0%, #10b981 100%)' : undefined,
                 color: selectedRole === 'HOD' ? '#0f172a' : undefined
               }}
@@ -974,12 +974,12 @@ export default function LoginView({
                       alt="🫡"
                       style={{ width: '22px', height: '22px', objectFit: 'contain' }}
                     />
-                    <span>SIGN IN AS 🫡 HOD</span>
+                    <span>Sign In as HOD</span>
                   </>
                 ) : selectedRole ? (
-                  `SIGN IN AS ${selectedRole.toUpperCase()}`
+                  `Sign In as ${selectedRole}`
                 ) : (
-                  'SIGN IN'
+                  'Sign In'
                 )}
               </span>
               {!loading && <ArrowRight size={18} />}

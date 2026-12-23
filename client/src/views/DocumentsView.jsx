@@ -421,9 +421,9 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
               style={{
                 width: '44px',
                 height: '44px',
-                borderRadius: '12px',
-                background: 'rgba(234, 88, 12, 0.14)',
-                border: '1.5px solid #ea580c',
+                borderRadius: '11px',
+                background: 'rgba(234, 88, 12, 0.12)',
+                border: '1px solid rgba(234, 88, 12, 0.28)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -480,10 +480,10 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
       {activeTab === 'stic-ai' && (
         <div className="template-generator-grid">
           {/* LEFT: Template Upload + Matter Input */}
-          <div className="template-editor-card no-print" style={{ border: '1.5px solid #ea580c' }}>
-            <div style={{ borderBottom: '1.5px solid #ea580c', paddingBottom: '12px', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+          <div className="template-editor-card no-print" style={{ border: '1px solid var(--border-subtle)' }}>
+            <div style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Bot size={18} color="#ea580c" />
                   <span>Stic AI · Template &amp; Document Writer</span>
                 </h3>
@@ -491,21 +491,21 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   Upload a template (optional), enter your matter or notes, and let Stic AI draft &amp; build your file.
                 </p>
               </div>
-              <span className="badge" style={{ background: 'rgba(234, 88, 12, 0.14)', color: '#ea580c', border: '1px solid #ea580c', fontSize: '0.7rem', fontWeight: 800 }}>
-                ChatGPT Powered
+              <span className="badge" style={{ background: 'rgba(234, 88, 12, 0.12)', color: '#ea580c', border: '1px solid rgba(234, 88, 12, 0.28)', fontSize: '0.7rem', fontWeight: 600 }}>
+                AI Assisted
               </span>
             </div>
 
             {/* Template File Upload Dropzone */}
             <div className="form-group" style={{ marginBottom: '16px' }}>
-              <label className="form-label" style={{ fontWeight: 700 }}>
+              <label className="form-label" style={{ fontWeight: 600 }}>
                 1. Upload Template File (Optional — DOCX, PPTX, PDF, or TXT)
               </label>
               <div
                 onClick={() => document.getElementById('sticAiTemplateInput').click()}
                 style={{
-                  border: '2px dashed #ea580c',
-                  borderRadius: '12px',
+                  border: '1.5px dashed var(--border-subtle)',
+                  borderRadius: '10px',
                   padding: '16px',
                   textAlign: 'center',
                   background: 'var(--bg-main)',
@@ -628,15 +628,15 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
               <div
                 onClick={() => document.getElementById('sticAiPicturesInput').click()}
                 style={{
-                  border: '1.5px dashed #ea580c',
-                  borderRadius: '12px',
+                  border: '1.5px dashed var(--border-subtle)',
+                  borderRadius: '10px',
                   padding: '12px 14px',
                   textAlign: 'center',
                   background: 'var(--bg-main)',
                   cursor: 'pointer'
                 }}
               >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#ea580c', fontWeight: 700, fontSize: '0.84rem' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#ea580c', fontWeight: 600, fontSize: '0.84rem' }}>
                   <ImagePlus size={18} />
                   <span>
                     {pictureItems.length > 0
@@ -663,7 +663,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                     marginTop: '10px',
                     padding: '10px',
                     borderRadius: '10px',
-                    border: '1px solid #ea580c',
+                    border: '1px solid var(--border-subtle)',
                     background: 'var(--bg-surface-elevated)'
                   }}
                 >
@@ -735,7 +735,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                     <div
                       key={pic.id}
                       style={{
-                        border: '1px solid #ea580c',
+                        border: '1px solid var(--border-subtle)',
                         borderRadius: '10px',
                         padding: '6px',
                         background: 'var(--bg-main)',
@@ -803,7 +803,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontSize: '0.9rem', fontWeight: 700, color: '#ea580c' }}>
+              <label className="form-label" style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)' }}>
                 4. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 ? '*' : '(Optional when pictures attached)'}
               </label>
               <textarea
@@ -812,11 +812,11 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                 rows={10}
                 style={{
                   width: '100%',
-                  fontSize: '0.93rem',
+                  fontSize: '0.92rem',
                   lineHeight: 1.6,
-                  padding: '14px',
-                  borderRadius: '12px',
-                  border: '1.5px solid #ea580c',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-subtle)',
                   background: 'var(--bg-main)',
                   color: 'var(--text-main)',
                   resize: 'vertical'
@@ -831,18 +831,16 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
               className="btn btn-primary"
               style={{
                 width: '100%',
-                padding: '14px',
-                fontSize: '1rem',
-                fontWeight: 800,
+                padding: '12px 16px',
+                fontSize: '0.94rem',
+                fontWeight: 600,
                 justifyContent: 'center',
-                marginTop: '14px',
-                background: 'linear-gradient(135deg, #c2410c 0%, #ea580c 65%, #f97316 100%)',
-                border: 'none'
+                marginTop: '14px'
               }}
               onClick={handleGenerateWithSticAi}
               disabled={generating}
             >
-              <Sparkles size={18} />
+              <Sparkles size={17} />
               <span>{generating ? 'Stic AI is Writing Your Document...' : 'Generate Document with Stic AI'}</span>
             </button>
           </div>
@@ -850,17 +848,17 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
           {/* RIGHT: Stic AI Output & Upload to Program Documents */}
           <div>
             <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <span style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Eye size={16} color="#ea580c" />
                 <span>Stic AI Output &amp; Save to My Documents</span>
               </span>
             </div>
 
             {generatedResult ? (
-              <div style={{ background: 'var(--bg-surface)', border: '1.5px solid #ea580c', borderRadius: 'var(--radius-xl)', padding: '24px' }}>
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', padding: '24px' }}>
                 <div style={{ textAlign: 'center', marginBottom: '18px' }}>
-                  <CheckCircle2 size={38} color="#ea580c" style={{ margin: '0 auto 8px' }} />
-                  <h3 style={{ color: 'var(--text-main)', fontWeight: 800, marginBottom: '4px' }}>
+                  <CheckCircle2 size={36} color="#22c55e" style={{ margin: '0 auto 8px' }} />
+                  <h3 style={{ color: 'var(--text-main)', fontWeight: 600, marginBottom: '4px' }}>
                     {generatedResult.title}
                   </h3>
                   <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: 0 }}>
@@ -870,13 +868,13 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                 </div>
 
                 {generatedResult.aiImprovements && (
-                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', border: '1px solid #ea580c', background: 'rgba(234, 88, 12, 0.08)', fontSize: '0.82rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
+                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border-subtle)', borderLeft: '3px solid #ea580c', background: 'rgba(234, 88, 12, 0.06)', fontSize: '0.82rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
                     <strong style={{ color: '#ea580c' }}>Stic AI Enhancements:</strong> {generatedResult.aiImprovements}
                   </div>
                 )}
 
                 {/* Upload straight into Program Documents */}
-                <div style={{ marginBottom: '16px', padding: '14px', borderRadius: '12px', border: '1.5px solid #ea580c', background: 'var(--bg-surface-elevated)' }}>
+                <div style={{ marginBottom: '16px', padding: '14px', borderRadius: '12px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface-elevated)' }}>
                   <label className="form-label" style={{ fontSize: '0.8rem', marginBottom: '6px', display: 'block' }}>
                     Save directly to Program Documents ({programsList.length} Programs synced):
                   </label>
@@ -912,7 +910,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
                   <button
                     className="btn btn-primary"
-                    style={{ width: '100%', padding: '13px', justifyContent: 'center', fontWeight: 800 }}
+                    style={{ width: '100%', padding: '12px', justifyContent: 'center', fontWeight: 600 }}
                     onClick={() => triggerDownload(generatedResult.download_url, generatedResult.file_name)}
                   >
                     <Download size={17} />
@@ -933,9 +931,9 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                 </div>
 
                 {/* Live Stic AI Draft Text */}
-                <div style={{ background: 'var(--bg-main)', border: '1px solid #ea580c', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ background: 'var(--bg-main)', border: '1px solid var(--border-subtle)', borderRadius: '12px', padding: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#ea580c', textTransform: 'uppercase' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#ea580c' }}>
                       Stic AI Document Content
                     </span>
                     <button className="btn btn-link btn-sm" onClick={handleCopyText} style={{ fontSize: '0.78rem', color: '#ea580c' }}>
@@ -957,7 +955,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   </div>
                   {Array.isArray(generatedResult.attachedSnapshots) && generatedResult.attachedSnapshots.length > 0 && (
                     <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#ea580c', marginBottom: '8px', textTransform: 'uppercase' }}>
+                      <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#ea580c', marginBottom: '8px' }}>
                         Embedded Pictures ({generatedResult.attachedSnapshots.length})
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '8px' }}>
@@ -978,14 +976,14 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
               <div
                 style={{
                   background: 'var(--bg-surface)',
-                  border: '2px dashed #ea580c',
+                  border: '1.5px dashed var(--border-subtle)',
                   borderRadius: 'var(--radius-xl)',
                   padding: '54px 24px',
                   textAlign: 'center'
                 }}
               >
-                <Bot size={48} style={{ color: '#ea580c', margin: '0 auto 12px' }} />
-                <h4 style={{ color: 'var(--text-main)', fontWeight: 800, marginBottom: '6px' }}>
+                <Bot size={44} style={{ color: '#ea580c', margin: '0 auto 12px' }} />
+                <h4 style={{ color: 'var(--text-main)', fontWeight: 600, marginBottom: '6px' }}>
                   Stic AI Ready
                 </h4>
                 <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', maxWidth: '360px', margin: '0 auto', lineHeight: 1.6 }}>
@@ -1126,7 +1124,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
             <form onSubmit={handleProgramDocUpload}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div className="form-group">
-                  <label className="form-label" style={{ fontWeight: 800, color: '#ea580c' }}>
+                  <label className="form-label" style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                     Which Program is this document for? * (All Programs &amp; Events)
                   </label>
                   <select
@@ -1247,7 +1245,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   <iframe
                     src={viewerBlobUrl}
                     title={viewerDoc.file_name}
-                    style={{ width: '100%', height: '68vh', border: '1.5px solid #ea580c', borderRadius: '10px', background: '#ffffff' }}
+                    style={{ width: '100%', height: '68vh', border: '1px solid var(--border-subtle)', borderRadius: '10px', background: '#ffffff' }}
                   />
                 ) : (
                   <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -1259,14 +1257,14 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   <img
                     src={viewerBlobUrl || viewerDoc.file_url}
                     alt={viewerDoc.file_name}
-                    style={{ maxWidth: '100%', maxHeight: '68vh', borderRadius: '10px', border: '1.5px solid #ea580c' }}
+                    style={{ maxWidth: '100%', maxHeight: '68vh', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}
                   />
                 </div>
               ) : viewerData?.previewType === 'text' ? (
                 <div
                   style={{
                     background: 'var(--bg-surface)',
-                    border: '1.5px solid #ea580c',
+                    border: '1px solid var(--border-subtle)',
                     borderRadius: '12px',
                     padding: '24px',
                     maxHeight: '65vh',
@@ -1339,7 +1337,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                               style={{
                                 margin: '8px 0 2px',
                                 color: '#ea580c',
-                                fontWeight: 800,
+                                fontWeight: 600,
                                 fontSize: '1.02rem'
                               }}
                             >

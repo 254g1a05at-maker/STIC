@@ -2062,24 +2062,24 @@ export default function FinanceView({ showToast, openAddTrigger, onCloseAddTrigg
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>1. Total Money Collected (Active Inflows)</span>
-                  <span style={{ fontWeight: 800, color: '#34d399', fontSize: '1.05rem' }}>
+                  <span className="tabular-nums" style={{ fontWeight: 600, color: '#22c55e', fontSize: '1.02rem' }}>
                     + {formatINR(overview?.allTime?.totalIncome)}
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '2px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>2. Total Money Spent (Active Outflows)</span>
-                  <span style={{ fontWeight: 800, color: '#fb7185', fontSize: '1.05rem' }}>
+                  <span className="tabular-nums" style={{ fontWeight: 600, color: '#fb7185', fontSize: '1.02rem' }}>
                     - {formatINR(overview?.allTime?.totalExpense)}
                   </span>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px' }}>
-                  <span style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: '0.95rem' }}>STIC NET BALANCE</span>
-                  <span style={{
-                    fontWeight: 900,
-                    fontSize: '1.35rem',
-                    color: (overview?.allTime?.netBalance || 0) >= 0 ? '#34d399' : '#fb7185'
+                  <span style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '0.94rem' }}>STIC Net Balance</span>
+                  <span className="tabular-nums" style={{
+                    fontWeight: 600,
+                    fontSize: '1.3rem',
+                    color: (overview?.allTime?.netBalance || 0) >= 0 ? '#22c55e' : '#fb7185'
                   }}>
                     = {formatINR(overview?.allTime?.netBalance)}
                   </span>

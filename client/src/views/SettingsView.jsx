@@ -446,7 +446,7 @@ export default function SettingsView({ showToast, onRefreshStats }) {
                         style={{ width: '70px', height: '70px', objectFit: 'contain' }}
                       />
                     ) : (
-                      <span style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--primary-light)' }}>
+                      <span style={{ fontSize: '2.35rem', fontWeight: 600, color: 'var(--primary-light)' }}>
                         {currentUser?.full_name ? currentUser.full_name.charAt(0).toUpperCase() : (currentUser?.role ? currentUser.role.charAt(0).toUpperCase() : 'U')}
                       </span>
                     )}

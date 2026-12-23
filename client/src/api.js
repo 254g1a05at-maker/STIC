@@ -2049,20 +2049,34 @@ export const api = {
         formData.set('photo_urls', JSON.stringify(dataUrls));
       }
     }
-    return request('/photos', {
+    const res = await request('/photos', {
       method: 'POST',
       body: formData
     });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('stic_photos_updated'));
+    }
+    return res;
   },
-  updatePhoto: (id, data) =>
-    request(`/photos/${id}`, {
+  updatePhoto: async (id, data) => {
+    const res = await request(`/photos/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data)
-    }),
-  deletePhoto: (id) =>
-    request(`/photos/${id}`, {
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('stic_photos_updated'));
+    }
+    return res;
+  },
+  deletePhoto: async (id) => {
+    const res = await request(`/photos/${id}`, {
       method: 'DELETE'
-    }),
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('stic_photos_updated'));
+    }
+    return res;
+  },
 
   // Videos
   getVideos: (params = {}) => {

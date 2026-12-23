@@ -1,6 +1,6 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { authState, api } from './api';
-import { Monitor, Smartphone } from 'lucide-react';
+import { Monitor, Smartphone, Lock } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import TopHeader from './components/TopHeader';
 import MobileBottomNav from './components/MobileBottomNav';
@@ -122,10 +122,10 @@ export default function App() {
     localStorage.setItem('stic_view_mode', mode);
     showToast(
       'info',
-      `${mode === 'auto' ? '⚡ Auto Responsive' : mode === 'desktop' ? '🖥️ Desktop View' : '📱 Mobile View'} Active`,
+      `${mode === 'auto' ? 'Auto Responsive' : mode === 'desktop' ? 'Desktop View' : 'Mobile View'} Active`,
       mode === 'auto'
         ? 'Viewport dynamically matches your screen size.'
-        : `Interface mode switched to ${mode.toUpperCase()} layout.`
+        : `Interface mode switched to ${mode} layout.`
     );
     setTimeout(() => {
       window.dispatchEvent(new Event('resize'));
@@ -375,6 +375,7 @@ export default function App() {
               showToast={showToast}
               theme={theme}
               onToggleTheme={toggleTheme}
+              viewMode={viewMode}
             />
           )}
 
@@ -475,21 +476,20 @@ export default function App() {
               <div className="page-container" style={{ textAlign: 'center', padding: '60px 20px' }}>
                 <div className="stic-card" style={{ maxWidth: '580px', margin: '0 auto', padding: '36px', borderColor: 'rgba(244, 63, 94, 0.35)', background: 'var(--bg-surface)' }}>
                   <div style={{
-                    width: '60px',
-                    height: '60px',
-                    borderRadius: '50%',
-                    background: 'rgba(244, 63, 94, 0.12)',
-                    border: '1px solid rgba(244, 63, 94, 0.3)',
+                    width: '56px',
+                    height: '56px',
+                    borderRadius: '14px',
+                    background: 'rgba(244, 63, 94, 0.1)',
+                    border: '1px solid rgba(244, 63, 94, 0.25)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     margin: '0 auto 16px',
-                    color: '#fb7185',
-                    fontSize: '24px'
+                    color: '#fb7185'
                   }}>
-                    🔒
+                    <Lock size={24} />
                   </div>
-                  <h3 style={{ fontSize: '1.25rem', marginBottom: '8px', color: '#fb7185', fontWeight: 800 }}>
+                  <h3 style={{ fontSize: '1.2rem', marginBottom: '8px', color: '#fb7185', fontWeight: 600 }}>
                     Access Restricted: Finance Lead & Administration Only
                   </h3>
                   <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', lineHeight: 1.6, marginBottom: '16px' }}>

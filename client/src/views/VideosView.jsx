@@ -157,13 +157,13 @@ export default function VideosView({ showToast, allPrograms }) {
               style={{
                 width: '44px',
                 height: '44px',
-                borderRadius: '12px',
-                background: 'rgba(56, 189, 248, 0.12)',
-                border: '1.5px solid #ea580c',
+                borderRadius: '11px',
+                background: 'rgba(234, 88, 12, 0.1)',
+                border: '1px solid rgba(234, 88, 12, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#38bdf8'
+                color: '#ea580c'
               }}
             >
               <Video size={24} />
@@ -189,27 +189,27 @@ export default function VideosView({ showToast, allPrograms }) {
       <div style={{ marginBottom: '28px' }}>
         <div
           style={{
-            background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(56, 189, 248, 0.05) 50%, rgba(249, 115, 22, 0.06) 100%)',
-            border: '1.5px solid #ea580c',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: 'var(--radius-xl)',
             padding: '24px',
-            boxShadow: '0 12px 36px rgba(0,0,0,0.25)',
+            boxShadow: 'var(--shadow-sm)',
             position: 'relative',
             overflow: 'hidden'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '14px' }}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.4)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span className="badge badge-success">
                   <Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} />
                   Official Club Identity
                 </span>
-                <span className="badge" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                  Clean Modern & Academic (1080p HD)
+                <span className="badge badge-neutral">
+                  1080p HD Motion Graphics
                 </span>
               </div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: '6px 0 2px 0', color: 'var(--text-main)' }}>
+              <h2 style={{ fontSize: '1.3rem', fontWeight: 600, margin: '6px 0 2px 0', color: 'var(--text-main)' }}>
                 Official STIC Club Brand Animation & Motion Graphics
               </h2>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', margin: 0 }}>
@@ -252,7 +252,7 @@ export default function VideosView({ showToast, allPrograms }) {
       {/* MAIN SECTION: ARCHIVED VIDEOS GRID */}
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+          <h2 style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
             Archived Videos ({videos.length})
           </h2>
 

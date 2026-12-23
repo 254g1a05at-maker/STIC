@@ -279,7 +279,7 @@ export default function PhotosView({ showToast, allPrograms, openAddTrigger, onC
       {/* MAIN SECTION: PHOTOS GRID */}
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+          <h2 style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
             Photos ({photos.length})
           </h2>
 

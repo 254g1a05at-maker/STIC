@@ -1232,7 +1232,7 @@ export default function MembersView({ departments, showToast, openAddTrigger, on
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <Users size={22} color="var(--primary-light)" />
                   <div>
-                    <h2 style={{ fontSize: '1.3rem', fontWeight: 800, margin: 0, color: 'var(--text-main)', letterSpacing: '-0.01em' }}>
+                    <h2 style={{ fontSize: '1.22rem', fontWeight: 600, margin: 0, color: 'var(--text-main)', letterSpacing: '-0.015em' }}>
                       Club Members
                     </h2>
                     <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
@@ -1280,7 +1280,7 @@ export default function MembersView({ departments, showToast, openAddTrigger, on
                   borderRadius: 'var(--radius-md)'
                 }}
               >
-                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginRight: '4px' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-muted)', marginRight: '4px' }}>
                   Classroom Section:
                 </span>
                 <button

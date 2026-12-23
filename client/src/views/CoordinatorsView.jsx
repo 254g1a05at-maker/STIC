@@ -558,16 +558,16 @@ export default function CoordinatorsView({
                 padding: '14px'
               }}>
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Hash size={12} /> College ID / Roll No.
                   </div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', fontFamily: 'monospace', marginTop: '3px' }}>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', fontFamily: 'var(--font-mono)', marginTop: '3px' }}>
                     {selectedCoordinator.college_id}
                   </div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Building2 size={12} /> Department
                   </div>
                   <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', marginTop: '3px' }}>
@@ -576,7 +576,7 @@ export default function CoordinatorsView({
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <BookOpen size={12} /> Academic Details
                   </div>
                   <div style={{ fontSize: '0.86rem', color: 'var(--text-main)', marginTop: '3px' }}>
@@ -586,7 +586,7 @@ export default function CoordinatorsView({
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <User size={12} /> Club Position
                   </div>
                   <div style={{ fontSize: '0.86rem', color: 'var(--text-main)', marginTop: '3px' }}>
@@ -595,7 +595,7 @@ export default function CoordinatorsView({
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Mail size={12} /> Email Address
                   </div>
                   <div style={{ fontSize: '0.86rem', marginTop: '3px', wordBreak: 'break-all' }}>
@@ -608,7 +608,7 @@ export default function CoordinatorsView({
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Phone size={12} /> Phone Number
                   </div>
                   <div style={{ fontSize: '0.86rem', marginTop: '3px' }}>
@@ -621,7 +621,7 @@ export default function CoordinatorsView({
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <CalendarDays size={12} /> Joining Date
                   </div>
                   <div style={{ fontSize: '0.86rem', color: 'var(--text-main)', marginTop: '3px' }}>
@@ -632,7 +632,7 @@ export default function CoordinatorsView({
 
               {selectedCoordinator.notes && (
                 <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '10px 12px' }}>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
                     <FileText size={12} /> Notes
                   </div>
                   <div style={{ fontSize: '0.83rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
@@ -642,7 +642,7 @@ export default function CoordinatorsView({
               )}
 
               <div>
-                <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Award size={14} color="var(--primary-light)" /> Coordinated Events ({selectedCoordinator.coordinatedEvents?.length || 0})
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>

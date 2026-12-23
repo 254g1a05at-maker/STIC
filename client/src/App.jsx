@@ -7,6 +7,7 @@ import MobileBottomNav from './components/MobileBottomNav';
 import Toast from './components/Toast';
 import SiteFooter from './components/SiteFooter';
 import SticAiBot from './components/SticAiBot';
+import LiquidGlassBackdrop from './components/LiquidGlassBackdrop';
 
 import LoginView from './views/LoginView';
 
@@ -160,7 +161,18 @@ export default function App() {
 
   // Theme Management (Light / Dark Background)
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('stic_theme') || 'dark';
+    if (!localStorage.getItem('stic_liquid_v1')) {
+      localStorage.setItem('stic_liquid_v1', '1');
+      localStorage.setItem('stic_theme', 'light');
+      localStorage.setItem('stic_ui_style', 'liquid');
+      return 'light';
+    }
+    return localStorage.getItem('stic_theme') || 'light';
+  });
+
+  // UI Style Comparison Toggle (Original vs Liquid Glass)
+  const [uiStyle, setUiStyle] = useState(() => {
+    return localStorage.getItem('stic_ui_style') || 'liquid';
   });
 
   useEffect(() => {
@@ -168,8 +180,28 @@ export default function App() {
     localStorage.setItem('stic_theme', theme);
   }, [theme]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-ui-style', uiStyle);
+    localStorage.setItem('stic_ui_style', uiStyle);
+  }, [uiStyle]);
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const handleToggleUiStyle = (nextStyle) => {
+    const resolved = nextStyle === 'original' ? 'original' : 'liquid';
+    setUiStyle(resolved);
+    if (resolved === 'liquid' && theme === 'dark') {
+      setTheme('light');
+    }
+    showToast(
+      'info',
+      resolved === 'liquid' ? 'Liquid Glass UI Active' : 'Original UI Active',
+      resolved === 'liquid'
+        ? 'Frosted pearl glass & vibrant STIC orange styling enabled.'
+        : 'Switched back to the original clean enterprise UI.'
+    );
   };
 
   // Dashboard Stats & Settings Cache
@@ -284,9 +316,12 @@ export default function App() {
   if (!currentUser) {
     return (
       <>
+        {uiStyle === 'liquid' && <LiquidGlassBackdrop />}
         <LoginView
           theme={theme}
           onToggleTheme={toggleTheme}
+          uiStyle={uiStyle}
+          onToggleUiStyle={handleToggleUiStyle}
           onReplayIntro={() => setShowIntro(true)}
           viewMode={viewMode}
           onToggleViewMode={handleToggleViewMode}
@@ -316,6 +351,7 @@ export default function App() {
 
   return (
     <div className={`app-layout ${isMobile ? 'mode-mobile' : 'mode-desktop'}`}>
+      {uiStyle === 'liquid' && <LiquidGlassBackdrop />}
       {/* Sidebar Navigation (hidden on standalone Home Showcase page) */}
       {!isStandaloneHome && (
         <Sidebar
@@ -339,6 +375,8 @@ export default function App() {
           <TopHeader
             theme={theme}
             onToggleTheme={toggleTheme}
+            uiStyle={uiStyle}
+            onToggleUiStyle={handleToggleUiStyle}
             setMobileOpen={setMobileOpen}
             sidebarCollapsed={sidebarCollapsed}
             onToggleSidebar={toggleSidebarCollapse}
@@ -375,6 +413,8 @@ export default function App() {
               showToast={showToast}
               theme={theme}
               onToggleTheme={toggleTheme}
+              uiStyle={uiStyle}
+              onToggleUiStyle={handleToggleUiStyle}
               viewMode={viewMode}
             />
           )}

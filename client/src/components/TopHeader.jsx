@@ -12,6 +12,7 @@ import {
 import { authState } from '../api';
 import SRITLogo from './SRITLogo';
 import ViewModeSwitch from './ViewModeSwitch';
+import UiStyleSwitch from './UiStyleSwitch';
 
 export default function TopHeader({
   setMobileOpen,
@@ -21,6 +22,8 @@ export default function TopHeader({
   onOpenQuickAction,
   theme,
   onToggleTheme,
+  uiStyle,
+  onToggleUiStyle,
   sidebarCollapsed,
   onToggleSidebar,
   isMobile,
@@ -30,6 +33,15 @@ export default function TopHeader({
   const [currentUser, setCurrentUser] = useState(authState.getUser());
   const user = currentUser;
   const [showQuickMenu, setShowQuickMenu] = useState(false);
+  const [winWidth, setWinWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1366));
+
+  useEffect(() => {
+    const onResize = () => setWinWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const isCompactBar = isMobile || winWidth <= 1420;
 
   useEffect(() => {
     const handleUserUpdate = (e) => {
@@ -95,9 +107,11 @@ export default function TopHeader({
             >
               <img src="/stic_logo.png" alt="CSE – STIC" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
             </div>
-            <span style={{ fontWeight: 600, fontSize: isMobile ? '0.92rem' : '0.98rem', color: 'var(--text-main)', letterSpacing: '-0.015em', whiteSpace: 'nowrap' }}>
-              CSE – STIC
-            </span>
+            {!isMobile && (
+              <span style={{ fontWeight: 600, fontSize: '0.98rem', color: 'var(--text-main)', letterSpacing: '-0.015em', whiteSpace: 'nowrap' }}>
+                CSE – STIC
+              </span>
+            )}
           </div>
         )}
 
@@ -119,12 +133,21 @@ export default function TopHeader({
         )}
       </div>
 
-      <div className="header-actions" style={{ gap: isMobile ? '8px' : '10px' }}>
+      <div className="header-actions" style={{ gap: isMobile ? '6px' : '8px' }}>
+        {/* Temporary Original / Liquid Glass Comparison Toggle */}
+        {onToggleUiStyle && (
+          <UiStyleSwitch
+            uiStyle={uiStyle}
+            onToggleUiStyle={onToggleUiStyle}
+            compact={isCompactBar}
+          />
+        )}
+
         {/* Desktop View & Mobile View Switcher Pill */}
         <ViewModeSwitch
           viewMode={viewMode}
           onToggleViewMode={onToggleViewMode}
-          compact={isMobile}
+          compact={isCompactBar}
         />
 
         <div style={{ position: 'relative', flexShrink: 0 }}>

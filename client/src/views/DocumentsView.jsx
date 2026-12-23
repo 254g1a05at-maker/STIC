@@ -16,14 +16,20 @@ import {
   Bot,
   ExternalLink,
   FolderOpen,
-  ImagePlus,
   Images,
   Plus,
   ArrowUp,
   Loader2,
   Maximize2,
   Save,
-  FilePlus2
+  FilePlus2,
+  History,
+  PanelLeft,
+  PanelRight,
+  ChevronLeft,
+  ChevronRight,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import { api } from '../api';
 import OutcomeMappingTable from '../components/OutcomeMappingTable';
@@ -101,6 +107,18 @@ export default function DocumentsView({
   const [savedToDocsDone, setSavedToDocsDone] = useState(false);
   const [copied, setCopied] = useState(false);
   const pictureUrlsRef = useRef([]);
+
+  // 3-Panel Productivity Workspace UI state
+  const [showLeftSidebar, setShowLeftSidebar] = useState(true);
+  const [showRightPreview, setShowRightPreview] = useState(true);
+  const [mobilePanelTab, setMobilePanelTab] = useState('chat'); // 'chat' | 'setup' | 'preview'
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isFullscreenPreviewOpen, setIsFullscreenPreviewOpen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1.0);
+  const [previewPageNum, setPreviewPageNum] = useState(1);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [showSetupDrawer, setShowSetupDrawer] = useState(true);
+  const chatScrollRef = useRef(null);
 
   // Program Documents Archive state (synced with Programs & Events)
   const [programDocs, setProgramDocs] = useState([]);
@@ -312,6 +330,17 @@ export default function DocumentsView({
     setPictureItems((prev) => prev.map((p) => (p.id === id ? { ...p, caption } : p)));
   };
 
+  const handleReorderPicture = (idx, dir) => {
+    setPictureItems((prev) => {
+      const next = [...prev];
+      const targetIdx = idx + dir;
+      if (targetIdx < 0 || targetIdx >= next.length) return prev;
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return next;
+    });
+  };
+
   const handleTemplateSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -347,6 +376,7 @@ export default function DocumentsView({
     setPastedMatter('');
     setGeneratedResult(null);
     setSavedToDocsDone(false);
+    setChatMessages([]);
     setOutcomeMapping(createEmptyOutcomeMapping());
     showToast('info', 'New Document Started', 'Cleared draft notes and reset Outcome Mapping.');
   };
@@ -408,7 +438,13 @@ export default function DocumentsView({
     }
   };
 
-  const handleGenerateWithSticAi = async () => {
+  const handleGenerateWithSticAi = async (overrideFormat = null) => {
+    const effectiveFormat = typeof overrideFormat === 'string' && (overrideFormat === 'pdf' || overrideFormat === 'docx')
+      ? overrideFormat
+      : (outputFormat || 'docx');
+    if (effectiveFormat !== outputFormat) {
+      setOutputFormat(effectiveFormat);
+    }
     if ((!pastedMatter.trim() || pastedMatter.trim().length < 8) && pictureItems.length === 0 && outcomeSelectedCount === 0) {
       showToast('error', 'Matter, Outcome Mapping, or Pictures Required', 'Please enter notes/matter, select Outcome Mapping cells, or attach pictures for Stic AI.');
       return;
@@ -417,12 +453,31 @@ export default function DocumentsView({
     try {
       setGenerating(true);
       setSavedToDocsDone(false);
+      const snapshotPics = pictureItems.map((p, idx) => ({
+        index: idx + 1,
+        previewUrl: p.previewUrl,
+        caption: p.caption || p.name,
+        name: p.name
+      }));
+      const userPromptMsg = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        text: pastedMatter.trim() || '(Generate report from attached images & Outcome Mapping)',
+        images: snapshotPics,
+        mappingCount: outcomeSelectedCount,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setChatMessages((prev) => [...prev, userPromptMsg]);
+      setTimeout(() => {
+        if (chatScrollRef.current) chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }, 60);
+
       const fd = new FormData();
       if (templateFile) fd.append('template_file', templateFile);
       if (aiProgramId && aiProgramId !== '__general__') fd.append('program_id', aiProgramId);
       if (aiTitle.trim()) fd.append('title', aiTitle.trim());
       fd.append('category', aiCategory || 'Report');
-      fd.append('output_format', outputFormat || 'docx');
+      fd.append('output_format', effectiveFormat);
       fd.append('outcome_mapping', JSON.stringify(outcomeMapping));
       if (pastedMatter.trim()) fd.append('matter', pastedMatter.trim());
 
@@ -440,20 +495,30 @@ export default function DocumentsView({
         fd.append('gallery_pictures', JSON.stringify(galleryPics));
       }
 
-      const attachedSnapshots = pictureItems.map((p, idx) => ({
-        index: idx + 1,
-        previewUrl: p.previewUrl,
-        caption: p.caption || p.name,
-        name: p.name
-      }));
-
       const res = await api.generateDocumentWithSticAi(fd);
       const nextResult = {
         ...res.data,
         outcome_mapping: normalizeOutcomeMapping(res?.data?.outcome_mapping || outcomeMapping),
-        attachedSnapshots
+        attachedSnapshots: snapshotPics
       };
       setGeneratedResult(nextResult);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          role: 'assistant',
+          title: nextResult.title,
+          improvements: nextResult.aiImprovements || 'Formatted professionally with Outcome Mapping integrated.',
+          fileName: nextResult.file_name,
+          fileType: nextResult.file_type,
+          wordCount: (nextResult.formattedContent || '').trim().split(/\s+/).filter(Boolean).length,
+          result: nextResult,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
+      setTimeout(() => {
+        if (chatScrollRef.current) chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }, 80);
 
       // Automatically sync latest generation & Outcome Mapping back into active draft if open
       if (activeDraftId) {
@@ -461,7 +526,7 @@ export default function DocumentsView({
           program_id: aiProgramId && aiProgramId !== '__general__' ? Number(aiProgramId) : null,
           title: aiTitle.trim() || nextResult.title,
           category: aiCategory || 'Report',
-          output_format: outputFormat || 'docx',
+          output_format: effectiveFormat,
           matter: pastedMatter,
           outcome_mapping: nextResult.outcome_mapping,
           generated_result: nextResult
@@ -607,7 +672,7 @@ export default function DocumentsView({
   };
 
   return (
-    <div className={`page-container ${activeTab === 'event-template' ? 'is-template-mode' : ''}`}>
+    <div className={`page-container ${activeTab === 'event-template' ? 'is-template-mode' : ''} ${activeTab === 'stic-ai' ? 'is-workspace-mode' : ''}`}>
       {/* Top Header */}
       <div className="page-header-row no-print" style={{ alignItems: 'center' }}>
         <div className="page-title-wrap">
@@ -702,585 +767,1104 @@ export default function DocumentsView({
       )}
 
       {/* ============================================================ */}
-      {/* 2. STIC AI DOCUMENT STUDIO (Replaces My Templates)           */}
+      {/* 2. STIC AI THREE-PANEL DOCUMENT WORKSPACE                    */}
       {/* ============================================================ */}
-      {activeTab === 'stic-ai' && (
-        <div className="template-generator-grid">
-          {/* LEFT: Template Upload + Matter Input */}
-          <div className="template-editor-card no-print" style={{ border: '1px solid var(--border-subtle)' }}>
-            <div style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', marginBottom: '16px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-              <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Bot size={18} color="#ea580c" />
-                  <span>Stic AI · Template &amp; Document Writer</span>
-                </h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
-                  Upload a template (optional), click CO–PO/PSO Outcome Mapping cells, enter matter, and build DOCX or PDF reports.
-                </p>
+      {activeTab === 'stic-ai' && (() => {
+        const previewHasImages = (generatedResult?.attachedSnapshots?.length || pictureItems.length) > 0;
+        const totalPreviewPages = previewHasImages ? 2 : 1;
+        const safePreviewPage = Math.min(previewPageNum, totalPreviewPages);
+        const activeTitleDisplay =
+          (generatedResult?.title || aiTitle || '').trim() || 'Untitled STIC Event Document';
+        const selectedProgramObj = programsList.find((p) => String(p.id) === String(aiProgramId));
+        const livePreviewPhotos =
+          Array.isArray(generatedResult?.attachedSnapshots) && generatedResult.attachedSnapshots.length > 0
+            ? generatedResult.attachedSnapshots
+            : pictureItems.map((p, idx) => ({
+                index: idx + 1,
+                previewUrl: p.previewUrl,
+                caption: p.caption || p.name || `Event Photograph ${idx + 1}`
+              }));
+
+        const renderLiveA4Paper = (pageNumber = safePreviewPage) => (
+          <div
+            className="doc-live-a4-paper"
+            data-testid="live-a4-paper"
+            style={{
+              transform: `scale(${previewZoom})`,
+              transformOrigin: 'top center'
+            }}
+          >
+            {/* Official SRIT / CSE-STIC Letterhead */}
+            <div className="doc-a4-letterhead">
+              <div className="doc-a4-org">SRINIVASA RAMANUJAN INSTITUTE OF TECHNOLOGY (AUTONOMOUS)</div>
+              <div className="doc-a4-dept">DEPARTMENT OF COMPUTER SCIENCE &amp; ENGINEERING · CSE-STIC</div>
+              <div className="doc-a4-doc-type">
+                {aiCategory || 'Event Report'} · {(outputFormat || 'docx').toUpperCase()} LIVE PREVIEW · PAGE {pageNumber} OF {totalPreviewPages}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            </div>
+
+            {pageNumber === 1 ? (
+              <div className="doc-a4-body">
+                <h2 className="doc-a4-title">{activeTitleDisplay}</h2>
+                <div className="doc-a4-meta-grid">
+                  <div>
+                    <strong>Program:</strong>{' '}
+                    {selectedProgramObj
+                      ? `${selectedProgramObj.name} (${selectedProgramObj.program_code})`
+                      : aiProgramId === '__general__'
+                      ? 'General STIC Archive'
+                      : 'All / Unassigned'}
+                  </div>
+                  <div>
+                    <strong>Template:</strong> {templateFile ? templateFile.name : 'Clean Academic STIC Layout'}
+                  </div>
+                  <div>
+                    <strong>Outcome Mapping:</strong> {outcomeSelectedCount} / 60 cells mapped
+                  </div>
+                  <div>
+                    <strong>Attached Pictures:</strong> {livePreviewPhotos.length}
+                  </div>
+                </div>
+
+                <div className="doc-a4-section-heading">
+                  {generatedResult ? 'Generated Document Narrative' : 'Live Event Matter / Draft Notes'}
+                </div>
+                <div className="doc-a4-prose">
+                  {(generatedResult?.formattedContent || pastedMatter || '').trim() ||
+                    'Start typing in the STIC AI chatbox below, toggle CO–PO/PSO cells, or paste screenshots. Your live document updates automatically here.'}
+                </div>
+
+                <div className="doc-a4-section-heading" style={{ marginTop: '14px' }}>
+                  Outcome Mapping (CO1–CO4 × PO1–PO12, PSO1–PSO3)
+                </div>
+                <div className="doc-a4-mapping-wrap">
+                  <OutcomeMappingTable
+                    value={generatedResult?.outcome_mapping || outcomeMapping}
+                    readOnly
+                    compact
+                    title="Synchronized Outcome Mapping"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="doc-a4-body">
+                <h3 className="doc-a4-title" style={{ fontSize: '15px' }}>
+                  Attached Event Photographs ({livePreviewPhotos.length})
+                </h3>
+                <div className="doc-a4-photos-grid">
+                  {livePreviewPhotos.map((snap) => (
+                    <figure key={snap.index} className="doc-a4-photo-figure">
+                      <img src={snap.previewUrl} alt={snap.caption} />
+                      <figcaption>
+                        <strong>Fig 1.{snap.index}:</strong> {snap.caption}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+
+        return (
+          <div className="stic-ai-workspace-shell" data-testid="stic-ai-workspace">
+            {/* TOP WORKSPACE HEADER */}
+            <header className="doc-workspace-topbar no-print" data-testid="doc-workspace-topbar">
+              <div className="doc-workspace-topbar-left">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm doc-panel-toggle-btn"
+                  onClick={() => setShowLeftSidebar((v) => !v)}
+                  title={showLeftSidebar ? 'Collapse Workspace Sidebar' : 'Expand Workspace Sidebar'}
+                  data-testid="toggle-left-sidebar-btn"
+                >
+                  <PanelLeft size={15} />
+                </button>
+                <div className="doc-workspace-brand">
+                  <span className="doc-workspace-brand-icon" aria-hidden="true">
+                    <Bot size={16} />
+                  </span>
+                  <div className="doc-workspace-brand-meta">
+                    <strong>STIC AI · Content &amp; Documentation</strong>
+                    <span className="doc-workspace-doc-name">
+                      {activeTitleDisplay}
+                      {activeDraftId ? ` · Draft #${activeDraftId}` : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="doc-workspace-topbar-right">
+                <span className="doc-autosave-pill">
+                  <span className={`doc-autosave-dot ${savingDraft || generating ? 'is-busy' : ''}`} />
+                  {generating
+                    ? 'Generating...'
+                    : savingDraft
+                    ? 'Saving Draft...'
+                    : activeDraftId
+                    ? 'Draft Synced'
+                    : 'Unsaved Workspace'}
+                </span>
+
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
                   onClick={handleNewDocument}
-                  title="Reset editor & Outcome Mapping for a new event report"
+                  data-testid="workspace-new-doc-btn"
                 >
                   <FilePlus2 size={14} />
                   <span>New Document</span>
                 </button>
+
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={savingDraft}
-                  onClick={handleSaveDraft}
-                  title="Save report draft & Outcome Mapping selections to database"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setIsHistoryOpen(true)}
+                  data-testid="workspace-history-btn"
                 >
-                  <Save size={14} />
-                  <span>{savingDraft ? 'Saving...' : activeDraftId ? 'Update Draft' : 'Save Draft'}</span>
+                  <History size={14} />
+                  <span>Document History ({draftsList.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm doc-panel-toggle-btn"
+                  onClick={() => setShowRightPreview((v) => !v)}
+                  title={showRightPreview ? 'Collapse Live Preview' : 'Expand Live Preview'}
+                  data-testid="toggle-right-preview-btn"
+                >
+                  <PanelRight size={15} />
                 </button>
               </div>
+            </header>
+
+            {/* MOBILE SWITCHABLE TABS (Chat | Setup | Preview) */}
+            <div className="doc-mobile-panel-tabs no-print" role="tablist" aria-label="Workspace panels">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePanelTab === 'chat'}
+                className={`doc-mobile-tab-btn ${mobilePanelTab === 'chat' ? 'is-active' : ''}`}
+                onClick={() => setMobilePanelTab('chat')}
+              >
+                <Bot size={14} /> Chat &amp; Compose
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePanelTab === 'setup'}
+                className={`doc-mobile-tab-btn ${mobilePanelTab === 'setup' ? 'is-active' : ''}`}
+                onClick={() => setMobilePanelTab('setup')}
+              >
+                <FileText size={14} /> Setup &amp; Outcomes
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePanelTab === 'preview'}
+                className={`doc-mobile-tab-btn ${mobilePanelTab === 'preview' ? 'is-active' : ''}`}
+                onClick={() => setMobilePanelTab('preview')}
+              >
+                <Eye size={14} /> Live Preview
+              </button>
             </div>
 
-            {/* Saved Drafts Switcher (Each Event Report Independent) */}
-            {draftsList.length > 0 && (
-              <div className="draft-toolbar">
-                <div className="draft-toolbar-label">
-                  <span>Saved Event Drafts ({draftsList.length}):</span>
-                  {activeDraftId && (
-                    <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
-                      Editing Draft #{activeDraftId}
-                    </span>
-                  )}
-                </div>
-                <div className="draft-chips-row">
-                  {draftsList.slice(0, 8).map((dr) => {
-                    const isActive = Number(activeDraftId) === Number(dr.id);
-                    const mapCount = countSelectedMappings(dr.outcome_mapping);
-                    return (
-                      <div key={dr.id} className={`draft-chip ${isActive ? 'is-active' : ''}`}>
-                        <button
-                          type="button"
-                          className="draft-chip-open"
-                          onClick={() => handleSelectDraft(dr)}
-                          title={`Load draft "${dr.title}" (${mapCount} Outcome cells mapped)`}
-                        >
-                          <span className="draft-chip-title">{dr.title}</span>
-                          {mapCount > 0 && <span className="draft-chip-count">{mapCount} CO</span>}
-                        </button>
-                        <button
-                          type="button"
-                          className="draft-chip-del"
-                          onClick={() => handleDeleteDraft(dr.id)}
-                          title="Delete draft"
-                          aria-label={`Delete draft ${dr.title}`}
-                        >
-                          <X size={11} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Template File Upload Dropzone */}
-            <div className="form-group" style={{ marginBottom: '16px' }}>
-              <label className="form-label" style={{ fontWeight: 600 }}>
-                1. Upload Template File (Optional — DOCX, PPTX, PDF, or TXT)
-              </label>
-              <div
-                onClick={() => document.getElementById('sticAiTemplateInput').click()}
-                style={{
-                  border: '1.5px dashed var(--border-subtle)',
-                  borderRadius: '10px',
-                  padding: '16px',
-                  textAlign: 'center',
-                  background: 'var(--bg-main)',
-                  cursor: 'pointer'
-                }}
-              >
-                <Upload size={24} color="#ea580c" style={{ margin: '0 auto 6px' }} />
-                {templateFile ? (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <strong style={{ color: '#ea580c', fontSize: '0.88rem' }}>{templateFile.name}</strong>
+            {/* THREE-PANEL GRID */}
+            <div
+              className={`stic-ai-three-panel ${!showLeftSidebar ? 'is-left-collapsed' : ''} ${
+                !showRightPreview ? 'is-right-collapsed' : ''
+              }`}
+            >
+              {/* PANEL 1: LEFT SIDEBAR */}
+              {showLeftSidebar && (
+                <aside className="doc-studio-sidebar no-print" data-testid="doc-studio-sidebar">
+                  <div className="doc-sidebar-section">
+                    <div className="doc-sidebar-heading">Actions</div>
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTemplateFile(null);
-                      }}
-                      style={{ padding: '2px 8px', fontSize: '0.74rem' }}
+                      className="doc-sidebar-nav-btn is-primary"
+                      onClick={handleNewDocument}
                     >
-                      Remove
+                      <FilePlus2 size={15} />
+                      <span>New Document</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="doc-sidebar-nav-btn"
+                      onClick={() => setActiveTab('event-template')}
+                    >
+                      <FileText size={15} />
+                      <span>Event Report Template</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="doc-sidebar-nav-btn"
+                      onClick={() => setIsHistoryOpen(true)}
+                    >
+                      <History size={15} />
+                      <span>Document History</span>
                     </button>
                   </div>
-                ) : (
-                  <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    Click to attach your DOCX / PPTX / PDF template (or skip for clean STIC DOCX)
-                  </span>
-                )}
-                <input
-                  id="sticAiTemplateInput"
-                  type="file"
-                  accept=".docx,.doc,.pptx,.ppt,.pdf,.txt,.md,.html"
-                  style={{ display: 'none' }}
-                  onChange={handleTemplateSelect}
-                />
-              </div>
-            </div>
 
-            {/* Program & Metadata Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: '12px', marginBottom: '14px' }}>
-              <div className="form-group">
-                <label className="form-label">2. Program (from Programs &amp; Events)</label>
-                <select
-                  className="form-control"
-                  value={aiProgramId}
-                  onChange={(e) => setAiProgramId(e.target.value)}
-                >
-                  <option value="">-- Choose Program --</option>
-                  {programsList.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.program_code})
-                    </option>
-                  ))}
-                  <option value="__general__">General STIC (Club-Wide)</option>
-                </select>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Category</label>
-                <select
-                  className="form-control"
-                  value={aiCategory}
-                  onChange={(e) => setAiCategory(e.target.value)}
-                >
-                  <option value="Report">Report</option>
-                  <option value="Documentation">Documentation</option>
-                  <option value="Proposal">Proposal / Permission</option>
-                  <option value="Certificate">Certificate</option>
-                  <option value="Notice">Circular / Notice</option>
-                  <option value="Generated Document">Generated Document</option>
-                </select>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Export Format</label>
-                <select
-                  className="form-control"
-                  value={outputFormat}
-                  onChange={(e) => setOutputFormat(e.target.value)}
-                  data-testid="export-format-select"
-                >
-                  <option value="docx">Word Document (.docx)</option>
-                  <option value="pdf">PDF Document (.pdf)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="form-group" style={{ marginBottom: '14px' }}>
-              <label className="form-label">Document Title (Optional — Stic AI auto-titles if blank)</label>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="e.g. EcoTech Hackathon Event Report"
-                value={aiTitle}
-                onChange={(e) => setAiTitle(e.target.value)}
-              />
-            </div>
-
-            {/* 3. Interactive Outcome Mapping (CO1-CO4 x PO1-PSO3) */}
-            <div className="form-group" style={{ marginBottom: '16px' }}>
-              <label className="form-label" style={{ fontWeight: 700, display: 'block', marginBottom: '8px' }}>
-                3. Interactive Outcome Mapping (Click cells to toggle · Auto-syncs to Stic AI &amp; Export)
-              </label>
-              <OutcomeMappingTable
-                value={outcomeMapping}
-                onChange={setOutcomeMapping}
-              />
-            </div>
-
-            {/* 4. Unified ChatGPT-Style Composer for Text & Images */}
-            <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                <label className="form-label" style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
-                  4. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 && outcomeSelectedCount === 0 ? '*' : '(Optional when Outcome Mapping or images attached)'}
-                </label>
-                {pictureItems.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    style={{ padding: '3px 10px', fontSize: '0.73rem', borderRadius: '999px' }}
-                    onClick={() => {
-                      pictureItems.forEach((p) => {
-                        if (p.isObjectUrl && p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
-                      });
-                      setPictureItems([]);
-                    }}
-                  >
-                    Clear Images ({pictureItems.length})
-                  </button>
-                )}
-              </div>
-
-              {outcomeSelectedCount > 0 && (
-                <div className="stic-ai-outcome-live-strip is-writer" data-testid="writer-outcome-summary">
-                  <div className="stic-ai-outcome-live-head">
-                    <span>Outcome Mapping Auto-Context (Included in Report)</span>
-                    <span className="stic-ai-outcome-badge">{outcomeSelectedCount} / 60</span>
-                  </div>
-                  <div className="stic-ai-outcome-live-lines">
-                    {outcomeSummaryLines.map((line) => (
-                      <div key={line} className="stic-ai-outcome-line">{line}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div
-                className={`chatgpt-composer-box ${isComposerDragOver ? 'is-drag-over' : ''} ${generating ? 'is-generating' : ''}`}
-                data-testid="unified-ai-composer"
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  setIsComposerDragOver(true);
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsComposerDragOver(true);
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget)) {
-                    setIsComposerDragOver(false);
-                  }
-                }}
-                onDrop={handleComposerDrop}
-              >
-                <input
-                  id="sticAiPicturesInput"
-                  type="file"
-                  multiple
-                  accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    addPictureFiles(e.target.files);
-                    e.target.value = '';
-                  }}
-                />
-
-                {/* Optional Gallery Picker Drawer (inline inside composer when opened) */}
-                {showGalleryPicker && aiProgramId && aiProgramId !== '__general__' && (
-                  <div className="composer-gallery-drawer">
-                    <div className="composer-gallery-head">
-                      <span>Program Gallery Photos</span>
-                      <button type="button" onClick={() => setShowGalleryPicker(false)} className="composer-gallery-close" aria-label="Close gallery picker">
-                        <X size={13} />
-                      </button>
-                    </div>
-                    {loadingProgramPhotos ? (
-                      <div className="composer-gallery-empty">Loading program photos...</div>
-                    ) : programPhotos.length === 0 ? (
-                      <div className="composer-gallery-empty">No photos uploaded under this Program yet.</div>
+                  <div className="doc-sidebar-section">
+                    <div className="doc-sidebar-heading">Saved Drafts ({draftsList.length})</div>
+                    {draftsList.length === 0 ? (
+                      <div className="doc-sidebar-empty">No saved drafts yet.</div>
                     ) : (
-                      <div className="composer-gallery-grid">
-                        {programPhotos.map((ph) => {
-                          const selected = pictureItems.some((item) => item.remoteUrl === ph.image_url);
+                      <div className="doc-sidebar-list">
+                        {draftsList.slice(0, 8).map((dr) => {
+                          const isActive = Number(activeDraftId) === Number(dr.id);
+                          const mapCount = countSelectedMappings(dr.outcome_mapping);
                           return (
-                            <button
-                              key={ph.id}
-                              type="button"
-                              onClick={() => handleToggleProgramPhoto(ph)}
-                              className={`composer-gallery-item ${selected ? 'is-selected' : ''}`}
-                              title={ph.title || ph.caption || 'Toggle photo'}
-                            >
-                              <img src={ph.image_url} alt={ph.title || 'Program photo'} />
-                              {selected && (
-                                <span className="composer-gallery-check" aria-hidden="true">
-                                  <Check size={11} strokeWidth={3} />
+                            <div key={dr.id} className={`doc-sidebar-item ${isActive ? 'is-active' : ''}`}>
+                              <button
+                                type="button"
+                                className="doc-sidebar-item-btn"
+                                onClick={() => handleSelectDraft(dr)}
+                                title={`Open "${dr.title}" (${mapCount} CO mapped)`}
+                              >
+                                <span className="doc-sidebar-item-title">{dr.title}</span>
+                                <span className="doc-sidebar-item-meta">
+                                  {mapCount > 0 ? `${mapCount} CO` : dr.output_format?.toUpperCase() || 'DOCX'}
                                 </span>
-                              )}
-                            </button>
+                              </button>
+                              <button
+                                type="button"
+                                className="doc-sidebar-item-del"
+                                onClick={() => handleDeleteDraft(dr.id)}
+                                aria-label={`Delete draft ${dr.title}`}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
                     )}
                   </div>
-                )}
 
-                {/* Thumbnail Previews Inside Input Box Above Text */}
-                {pictureItems.length > 0 && (
-                  <div className="composer-thumbs-row" data-testid="composer-thumbnails">
-                    {pictureItems.map((pic, idx) => (
-                      <div key={pic.id} className="composer-thumb-item">
-                        <button
-                          type="button"
-                          className="composer-thumb-preview-btn"
-                          onClick={() => setLightboxPicture({ ...pic, index: idx + 1 })}
-                          title={`Preview ${pic.caption || pic.name}`}
-                          aria-label={`Preview attached image ${idx + 1}`}
-                        >
-                          <img src={pic.previewUrl} alt={pic.caption || pic.name} />
-                          <span className="composer-thumb-fig">Fig {idx + 1}</span>
-                          <span className="composer-thumb-zoom" aria-hidden="true">
-                            <Maximize2 size={11} />
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="composer-thumb-remove-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRemovePicture(pic.id);
-                          }}
-                          title="Remove image"
-                          aria-label={`Remove ${pic.name}`}
-                        >
-                          <X size={11} strokeWidth={2.6} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Auto-Expanding Prompt Textarea */}
-                <textarea
-                  ref={matterRef}
-                  className="chatgpt-composer-textarea"
-                  rows={3}
-                  value={pastedMatter}
-                  onChange={(e) => {
-                    setPastedMatter(e.target.value);
-                    adjustComposerHeight();
-                  }}
-                  onPaste={handleComposerPaste}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !generating) {
-                      e.preventDefault();
-                      handleGenerateWithSticAi();
-                    }
-                  }}
-                  disabled={generating}
-                  placeholder="Write your notes/prompt, drop images, or press Ctrl+V to paste screenshots. Stic AI merges text, images & Outcome Mapping..."
-                />
-
-                {/* Bottom Bar: Circular + (Left) & Orange Upward-Arrow Generate Button (Right) */}
-                <div className="chatgpt-composer-bar">
-                  <div className="chatgpt-composer-left">
-                    <button
-                      type="button"
-                      className="composer-attach-btn"
-                      data-testid="composer-attach-btn"
-                      onClick={() => document.getElementById('sticAiPicturesInput')?.click()}
-                      disabled={generating}
-                      title="Attach images (PNG, JPG, JPEG, WEBP)"
-                      aria-label="Attach images"
-                    >
-                      <Plus size={18} strokeWidth={2.4} />
-                    </button>
-
-                    {aiProgramId && aiProgramId !== '__general__' && (
-                      <button
-                        type="button"
-                        className={`composer-pill-btn ${showGalleryPicker ? 'is-active' : ''}`}
-                        onClick={() => setShowGalleryPicker((s) => !s)}
-                        disabled={generating}
-                        title="Pick existing photos from selected Program"
-                      >
-                        <Images size={14} />
-                        <span>Program Photos ({programPhotos.length})</span>
-                      </button>
-                    )}
-
-                    <span className="composer-hint-text">
-                      {generating
-                        ? 'Stic AI is drafting your document...'
-                        : isComposerDragOver
-                        ? 'Drop images to attach'
-                        : pictureItems.length > 0
-                        ? `${pictureItems.length} / 12 images attached`
-                        : 'PNG, JPG, WEBP · Drag & drop or Ctrl+V'}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="composer-send-btn"
-                    data-testid="composer-generate-btn"
-                    onClick={handleGenerateWithSticAi}
-                    disabled={generating}
-                    title={generating ? 'Generating document...' : 'Generate Document with Stic AI (Ctrl+Enter)'}
-                    aria-label="Generate Document with Stic AI"
-                  >
-                    {generating ? (
-                      <Loader2 size={18} className="spin" />
+                  <div className="doc-sidebar-section">
+                    <div className="doc-sidebar-heading">Generated &amp; Recent Docs ({programDocs.length})</div>
+                    {programDocs.length === 0 ? (
+                      <div className="doc-sidebar-empty">No archived program docs yet.</div>
                     ) : (
-                      <ArrowUp size={18} strokeWidth={2.6} />
+                      <div className="doc-sidebar-list">
+                        {programDocs.slice(0, 6).map((doc) => (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            className="doc-sidebar-nav-btn"
+                            onClick={() => handleOpenDocument(doc)}
+                            title={`Open ${doc.title}`}
+                          >
+                            <FolderOpen size={14} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {doc.title}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
                     )}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* RIGHT: Stic AI Output & Upload to Program Documents */}
-          <div>
-            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Eye size={16} color="#ea580c" />
-                <span>Stic AI Output &amp; Save to My Documents</span>
-              </span>
-            </div>
-
-            {generatedResult ? (
-              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', padding: '24px' }}>
-                <div style={{ textAlign: 'center', marginBottom: '18px' }}>
-                  <CheckCircle2 size={36} color="#22c55e" style={{ margin: '0 auto 8px' }} />
-                  <h3 style={{ color: 'var(--text-main)', fontWeight: 600, marginBottom: '4px' }}>
-                    {generatedResult.title}
-                  </h3>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-                    File: <strong>{generatedResult.file_name}</strong> ({(generatedResult.file_size / 1024).toFixed(1)} KB)
-                    {generatedResult.embeddedImagesCount > 0 ? ` · ${generatedResult.embeddedImagesCount} Picture${generatedResult.embeddedImagesCount > 1 ? 's' : ''} Embedded` : ''}
-                  </p>
-                </div>
-
-                {generatedResult.aiImprovements && (
-                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border-subtle)', borderLeft: '3px solid #ea580c', background: 'rgba(234, 88, 12, 0.06)', fontSize: '0.82rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
-                    <strong style={{ color: '#ea580c' }}>Stic AI Enhancements:</strong> {generatedResult.aiImprovements}
                   </div>
-                )}
+                </aside>
+              )}
 
-                {/* Upload straight into Program Documents */}
-                <div style={{ marginBottom: '16px', padding: '14px', borderRadius: '12px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface-elevated)' }}>
-                  <label className="form-label" style={{ fontSize: '0.8rem', marginBottom: '6px', display: 'block' }}>
-                    Save directly to Program Documents ({programsList.length} Programs synced):
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <select
-                      className="form-control"
-                      style={{ flex: 1, minWidth: '180px' }}
-                      value={aiProgramId}
-                      onChange={(e) => {
-                        setAiProgramId(e.target.value);
-                        setSavedToDocsDone(false);
-                      }}
-                    >
-                      <option value="">-- Which Program? --</option>
-                      {programsList.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name} ({p.program_code})</option>
-                      ))}
-                      <option value="__general__">General STIC Archive</option>
-                    </select>
+              {/* PANEL 2: MAIN CONVERSATION, SETUP & STICKY COMPOSER */}
+              <section
+                className={`doc-studio-main no-print ${
+                  mobilePanelTab === 'preview' ? 'is-mobile-hidden' : ''
+                }`}
+                data-testid="doc-studio-main"
+              >
+                <div className="doc-studio-main-scroll">
+                {/* Collapsible Template, Metadata & Outcome Mapping Setup Drawer */}
+                <div className={`doc-setup-card ${mobilePanelTab === 'setup' ? 'is-mobile-focused' : ''}`}>
+                  <div className="doc-setup-card-head">
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={savingToDocs || savedToDocsDone}
-                      onClick={handleUploadGeneratedToProgramDocs}
+                      className="doc-setup-collapse-btn"
+                      onClick={() => setShowSetupDrawer((s) => !s)}
                     >
-                      <Upload size={15} />
-                      <span>{savedToDocsDone ? 'Saved in Program Docs ✓' : savingToDocs ? 'Saving...' : 'Upload to Program Docs'}</span>
+                      <Bot size={16} color="#ea580c" />
+                      <span>Template, Metadata &amp; Outcome Mapping Setup</span>
+                      <span className="doc-setup-badge">{outcomeSelectedCount}/60 CO-PO</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={savingDraft}
+                      onClick={handleSaveDraft}
+                    >
+                      <Save size={13} />
+                      <span>{savingDraft ? 'Saving...' : activeDraftId ? 'Update Draft' : 'Save Draft'}</span>
                     </button>
                   </div>
-                </div>
 
-                {/* Download & Actions */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-                  <button
-                    className="btn btn-primary"
-                    style={{ width: '100%', padding: '12px', justifyContent: 'center', fontWeight: 600 }}
-                    onClick={() => triggerDownload(generatedResult.download_url, generatedResult.file_name)}
-                  >
-                    <Download size={17} />
-                    <span>Download Document ({(generatedResult.file_type || 'DOCX').toUpperCase()})</span>
-                  </button>
+                  {(showSetupDrawer || mobilePanelTab === 'setup') && (
+                    <div className="doc-setup-card-body">
+                      {/* Row 1: Title + Optional Template */}
+                      <div className="doc-setup-grid">
+                        <div className="form-group">
+                          <label className="form-label">Document Title</label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="e.g. EcoTech Hackathon Event Report"
+                            value={aiTitle}
+                            onChange={(e) => setAiTitle(e.target.value)}
+                          />
+                        </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 100px), 1fr))', gap: '8px' }}>
-                    <button className="btn btn-outline btn-sm" onClick={() => matterRef.current?.focus()}>
-                      <Edit3 size={14} /> Edit Notes
-                    </button>
-                    <button className="btn btn-outline btn-sm" onClick={handleGenerateWithSticAi} disabled={generating}>
-                      <RefreshCw size={14} className={generating ? 'spin' : ''} /> Regenerate
-                    </button>
-                    <button className="btn btn-outline btn-sm" onClick={() => window.print()}>
-                      <Printer size={14} /> Print
-                    </button>
-                  </div>
-                </div>
+                        <div className="form-group">
+                          <label className="form-label">Template (Optional DOCX/PDF/PPTX)</label>
+                          <div className="doc-template-inline-picker">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => document.getElementById('sticAiTemplateInput').click()}
+                            >
+                              <Upload size={14} />
+                              <span>{templateFile ? templateFile.name : 'Attach Template'}</span>
+                            </button>
+                            {templateFile && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => setTemplateFile(null)}
+                                aria-label="Remove attached template"
+                              >
+                                <X size={13} />
+                              </button>
+                            )}
+                            <input
+                              id="sticAiTemplateInput"
+                              type="file"
+                              accept=".docx,.doc,.pptx,.ppt,.pdf,.txt,.md,.html"
+                              style={{ display: 'none' }}
+                              onChange={handleTemplateSelect}
+                            />
+                          </div>
+                        </div>
+                      </div>
 
-                {/* Live Stic AI Draft Text */}
-                <div style={{ background: 'var(--bg-main)', border: '1px solid var(--border-subtle)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#ea580c' }}>
-                      Stic AI Document Content
-                    </span>
-                    <button className="btn btn-link btn-sm" onClick={handleCopyText} style={{ fontSize: '0.78rem', color: '#ea580c' }}>
-                      {copied ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copied ? 'Copied' : 'Copy Text'}</span>
-                    </button>
-                  </div>
-                  <div
-                    style={{
-                      maxHeight: '300px',
-                      overflowY: 'auto',
-                      fontSize: '0.86rem',
-                      lineHeight: 1.65,
-                      color: 'var(--text-main)',
-                      whiteSpace: 'pre-wrap'
-                    }}
-                  >
-                    {generatedResult.formattedContent}
-                  </div>
-                  {generatedResult.outcome_mapping && (
-                    <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
-                      <OutcomeMappingTable
-                        value={generatedResult.outcome_mapping}
-                        readOnly
-                        compact
-                        title="Embedded Outcome Mapping"
-                      />
+                      {/* Row 2: Program, Category, Format */}
+                      <div className="doc-setup-grid-3">
+                        <div className="form-group">
+                          <label className="form-label">Program</label>
+                          <select
+                            className="form-control"
+                            value={aiProgramId}
+                            onChange={(e) => setAiProgramId(e.target.value)}
+                          >
+                            <option value="">-- Choose Program --</option>
+                            {programsList.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.program_code})
+                              </option>
+                            ))}
+                            <option value="__general__">General STIC (Club-Wide)</option>
+                          </select>
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Category</label>
+                          <select
+                            className="form-control"
+                            value={aiCategory}
+                            onChange={(e) => setAiCategory(e.target.value)}
+                          >
+                            <option value="Report">Report</option>
+                            <option value="Documentation">Documentation</option>
+                            <option value="Proposal">Proposal / Permission</option>
+                            <option value="Certificate">Certificate</option>
+                            <option value="Notice">Circular / Notice</option>
+                            <option value="Generated Document">Generated Document</option>
+                          </select>
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Export Format</label>
+                          <select
+                            className="form-control"
+                            value={outputFormat}
+                            onChange={(e) => setOutputFormat(e.target.value)}
+                            data-testid="export-format-select"
+                          >
+                            <option value="docx">Word (.docx)</option>
+                            <option value="pdf">PDF (.pdf)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Row 3: Interactive Outcome Mapping */}
+                      <div style={{ marginTop: '8px' }}>
+                        <OutcomeMappingTable
+                          value={outcomeMapping}
+                          onChange={setOutcomeMapping}
+                        />
+                      </div>
                     </div>
                   )}
-                  {Array.isArray(generatedResult.attachedSnapshots) && generatedResult.attachedSnapshots.length > 0 && (
-                    <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#ea580c', marginBottom: '8px' }}>
-                        Embedded Pictures ({generatedResult.attachedSnapshots.length})
+                </div>
+
+                {/* Conversation Thread */}
+                <div
+                  ref={chatScrollRef}
+                  className={`doc-chat-thread ${mobilePanelTab === 'setup' ? 'is-mobile-hidden' : ''}`}
+                  data-testid="doc-chat-thread"
+                >
+                  {chatMessages.length === 0 ? (
+                    <div className="doc-chat-welcome">
+                      <div className="doc-chat-welcome-icon">
+                        <Bot size={28} color="#ea580c" />
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '8px' }}>
-                        {generatedResult.attachedSnapshots.map((snap) => (
-                          <div key={snap.index} style={{ border: '1px solid var(--border-subtle)', borderRadius: '8px', overflow: 'hidden', background: 'var(--bg-surface)' }}>
-                            <img src={snap.previewUrl} alt={snap.caption} style={{ width: '100%', height: '74px', objectFit: 'cover', display: 'block' }} />
-                            <div style={{ padding: '4px 6px', fontSize: '0.68rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              Fig {snap.index}: {snap.caption}
-                            </div>
+                      <h4>STIC AI Document Assistant</h4>
+                      <p className="description">
+                        Type event notes, attach or paste screenshots (Ctrl+V), toggle Outcome Mapping cells above, and press Enter or click Generate Document. Your live A4 preview updates on the right.
+                      </p>
+                    </div>
+                  ) : (
+                    chatMessages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={`doc-chat-bubble-row ${msg.role === 'user' ? 'is-user' : 'is-assistant'}`}
+                      >
+                        <div className={`doc-chat-bubble ai-message ${msg.role === 'user' ? 'is-user' : 'is-assistant'}`}>
+                          <div className="doc-chat-bubble-head">
+                            <strong>{msg.role === 'user' ? 'You' : 'STIC AI'}</strong>
+                            <span>{msg.timestamp || ''}</span>
                           </div>
+                          {(msg.text || msg.improvements) && (
+                            <div className="doc-chat-bubble-body">
+                              {msg.title && <div style={{ fontWeight: 700, marginBottom: '4px' }}>{msg.title}</div>}
+                              <div>{msg.text || msg.improvements}</div>
+                              {msg.wordCount > 0 && (
+                                <div style={{ marginTop: '4px', fontSize: '0.74rem', opacity: 0.8 }}>
+                                  {msg.wordCount} words · {(msg.fileType || 'DOCX').toUpperCase()} ready
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {Array.isArray(msg.images) && msg.images.length > 0 && (
+                            <div className="doc-chat-bubble-imgs">
+                              {msg.images.map((im) => (
+                                <img key={im.id || im.previewUrl} src={im.previewUrl} alt={im.caption || 'Attached snapshot'} />
+                              ))}
+                            </div>
+                          )}
+                          {msg.result && (
+                            <div className="doc-chat-result-actions">
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => triggerDownload(msg.result.download_url, msg.result.file_name)}
+                              >
+                                <Download size={13} />
+                                <span>Download {(msg.result.file_type || 'DOCX').toUpperCase()}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => setIsFullscreenPreviewOpen(true)}
+                              >
+                                <Maximize2 size={13} /> Preview A4
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+
+                  {generating && (
+                    <div className="doc-chat-bubble-row is-assistant">
+                      <div className="doc-chat-bubble is-assistant is-loading">
+                        <Loader2 size={16} className="spin" color="#ea580c" />
+                        <span>Drafting report, applying Outcome Mapping &amp; formatting A4 document...</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                </div>
+
+                {/* STICKY BOTTOM UNIFIED CHATGPT-STYLE COMPOSER */}
+                <div className="doc-composer-sticky-wrap">
+                  {outcomeSelectedCount > 0 && (
+                    <div className="stic-ai-outcome-live-strip is-writer" data-testid="writer-outcome-summary">
+                      <div className="stic-ai-outcome-live-head">
+                        <span>Outcome Mapping Auto-Context</span>
+                        <span className="stic-ai-outcome-badge">{outcomeSelectedCount} / 60</span>
+                      </div>
+                      <div className="stic-ai-outcome-live-lines">
+                        {outcomeSummaryLines.map((line) => (
+                          <div key={line} className="stic-ai-outcome-line">{line}</div>
                         ))}
                       </div>
                     </div>
                   )}
+
+                  <div
+                    className={`chatgpt-composer-box ${isComposerDragOver ? 'is-drag-over' : ''} ${generating ? 'is-generating' : ''}`}
+                    data-testid="unified-ai-composer"
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      setIsComposerDragOver(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsComposerDragOver(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget)) {
+                        setIsComposerDragOver(false);
+                      }
+                    }}
+                    onDrop={handleComposerDrop}
+                  >
+                    <input
+                      id="sticAiPicturesInput"
+                      type="file"
+                      multiple
+                      accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        addPictureFiles(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+
+                    {/* Program Gallery Picker Drawer */}
+                    {showGalleryPicker && aiProgramId && aiProgramId !== '__general__' && (
+                      <div className="composer-gallery-drawer">
+                        <div className="composer-gallery-head">
+                          <span>Program Gallery Photos</span>
+                          <button type="button" onClick={() => setShowGalleryPicker(false)} className="composer-gallery-close" aria-label="Close gallery picker">
+                            <X size={13} />
+                          </button>
+                        </div>
+                        {loadingProgramPhotos ? (
+                          <div className="composer-gallery-empty">Loading program photos...</div>
+                        ) : programPhotos.length === 0 ? (
+                          <div className="composer-gallery-empty">No photos uploaded under this Program yet.</div>
+                        ) : (
+                          <div className="composer-gallery-grid">
+                            {programPhotos.map((ph) => {
+                              const selected = pictureItems.some((item) => item.remoteUrl === ph.image_url);
+                              return (
+                                <button
+                                  key={ph.id}
+                                  type="button"
+                                  onClick={() => handleToggleProgramPhoto(ph)}
+                                  className={`composer-gallery-item ${selected ? 'is-selected' : ''}`}
+                                  title={ph.title || ph.caption || 'Toggle photo'}
+                                >
+                                  <img src={ph.image_url} alt={ph.title || 'Program photo'} />
+                                  {selected && (
+                                    <span className="composer-gallery-check" aria-hidden="true">
+                                      <Check size={11} strokeWidth={3} />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Attached Image Thumbnails Above Textarea with Reorder & Remove */}
+                    {pictureItems.length > 0 && (
+                      <div className="composer-thumbs-row" data-testid="composer-thumbnails">
+                        {pictureItems.map((pic, idx) => (
+                          <div key={pic.id} className="composer-thumb-item">
+                            <button
+                              type="button"
+                              className="composer-thumb-preview-btn"
+                              onClick={() => setLightboxPicture({ ...pic, index: idx + 1 })}
+                              title={`Preview ${pic.caption || pic.name}`}
+                              aria-label={`Preview attached image ${idx + 1}`}
+                            >
+                              <img src={pic.previewUrl} alt={pic.caption || pic.name} />
+                              <span className="composer-thumb-fig">Fig {idx + 1}</span>
+                              <span className="composer-thumb-zoom" aria-hidden="true">
+                                <Maximize2 size={11} />
+                              </span>
+                            </button>
+                            <div className="composer-thumb-reorder-row">
+                              <button
+                                type="button"
+                                className="composer-thumb-move-btn"
+                                disabled={idx === 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleReorderPicture(idx, -1);
+                                }}
+                                title="Move image left"
+                                aria-label={`Move Fig ${idx + 1} left`}
+                              >
+                                <ChevronLeft size={10} />
+                              </button>
+                              <button
+                                type="button"
+                                className="composer-thumb-move-btn"
+                                disabled={idx === pictureItems.length - 1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleReorderPicture(idx, 1);
+                                }}
+                                title="Move image right"
+                                aria-label={`Move Fig ${idx + 1} right`}
+                              >
+                                <ChevronRight size={10} />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              className="composer-thumb-remove-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemovePicture(pic.id);
+                              }}
+                              title="Remove image"
+                              aria-label={`Remove ${pic.name}`}
+                            >
+                              <X size={11} strokeWidth={2.6} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Auto-Expanding Textarea: Enter to send, Shift+Enter for newline */}
+                    <textarea
+                      ref={matterRef}
+                      className="chatgpt-composer-textarea"
+                      rows={2}
+                      value={pastedMatter}
+                      onChange={(e) => {
+                        setPastedMatter(e.target.value);
+                        adjustComposerHeight();
+                      }}
+                      onPaste={handleComposerPaste}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+                          e.preventDefault();
+                          if (!generating) {
+                            handleGenerateWithSticAi();
+                          }
+                        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !generating) {
+                          e.preventDefault();
+                          handleGenerateWithSticAi();
+                        }
+                      }}
+                      disabled={generating}
+                      placeholder="Write event notes or prompt... Enter to generate, Shift+Enter for new line, Ctrl+V to paste screenshots"
+                    />
+
+                    {/* Composer Bottom Controls */}
+                    <div className="chatgpt-composer-bar">
+                      <div className="chatgpt-composer-left">
+                        <button
+                          type="button"
+                          className="composer-attach-btn"
+                          data-testid="composer-attach-btn"
+                          onClick={() => document.getElementById('sticAiPicturesInput')?.click()}
+                          disabled={generating}
+                          title="Attach images (PNG, JPG, JPEG, WEBP)"
+                          aria-label="Attach images"
+                        >
+                          <Plus size={18} strokeWidth={2.4} />
+                        </button>
+
+                        {aiProgramId && aiProgramId !== '__general__' && (
+                          <button
+                            type="button"
+                            className={`composer-pill-btn ${showGalleryPicker ? 'is-active' : ''}`}
+                            onClick={() => setShowGalleryPicker((s) => !s)}
+                            disabled={generating}
+                            title="Pick existing photos from selected Program"
+                          >
+                            <Images size={14} />
+                            <span>Program Photos ({programPhotos.length})</span>
+                          </button>
+                        )}
+
+                        {pictureItems.length > 0 && (
+                          <button
+                            type="button"
+                            className="composer-pill-btn"
+                            onClick={() => {
+                              pictureItems.forEach((p) => {
+                                if (p.isObjectUrl && p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+                              });
+                              setPictureItems([]);
+                            }}
+                          >
+                            <Trash2 size={12} /> Clear ({pictureItems.length})
+                          </button>
+                        )}
+
+                        <span className="composer-hint-text">
+                          {generating
+                            ? 'Stic AI is generating...'
+                            : isComposerDragOver
+                            ? 'Drop images here'
+                            : 'Enter sends · Shift+Enter newline'}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm doc-generate-prominent-btn"
+                          data-testid="generate-document-prominent-btn"
+                          onClick={handleGenerateWithSticAi}
+                          disabled={generating}
+                        >
+                          <Sparkles size={14} />
+                          <span>{generating ? 'Generating...' : 'Generate Document'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="composer-send-btn"
+                          data-testid="composer-generate-btn"
+                          onClick={handleGenerateWithSticAi}
+                          disabled={generating}
+                          title="Send & Generate Document"
+                          aria-label="Send and generate document"
+                        >
+                          {generating ? <Loader2 size={18} className="spin" /> : <ArrowUp size={18} strokeWidth={2.6} />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* PANEL 3: RIGHT LIVE A4 PREVIEW PANEL */}
+              {(showRightPreview || mobilePanelTab === 'preview') && (
+                <aside
+                  className={`doc-studio-preview no-print ${
+                    mobilePanelTab !== 'preview' && !showRightPreview ? 'is-hidden' : ''
+                  } ${mobilePanelTab === 'preview' ? 'is-mobile-active' : ''}`}
+                  data-testid="doc-studio-preview"
+                >
+                  <div className="doc-preview-toolbar">
+                    <div className="doc-preview-toolbar-group">
+                      <span className="doc-preview-title">
+                        <Eye size={15} color="#ea580c" />
+                        <span>Live A4 Preview</span>
+                      </span>
+                      <div className="doc-preview-pager">
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={safePreviewPage <= 1}
+                          onClick={() => setPreviewPageNum((p) => Math.max(1, p - 1))}
+                          aria-label="Previous preview page"
+                        >
+                          <ChevronLeft size={13} />
+                        </button>
+                        <span>
+                          {safePreviewPage}/{totalPreviewPages}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={safePreviewPage >= totalPreviewPages}
+                          onClick={() => setPreviewPageNum((p) => Math.min(totalPreviewPages, p + 1))}
+                          aria-label="Next preview page"
+                        >
+                          <ChevronRight size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="doc-preview-toolbar-group">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setPreviewZoom((z) => Math.max(0.55, +(z - 0.1).toFixed(2)))}
+                        title="Zoom Out"
+                        aria-label="Zoom out preview"
+                      >
+                        <ZoomOut size={13} />
+                      </button>
+                      <span className="doc-preview-zoom-val">{Math.round(previewZoom * 100)}%</span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setPreviewZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(2)))}
+                        title="Zoom In"
+                        aria-label="Zoom in preview"
+                      >
+                        <ZoomIn size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => window.print()}
+                        title="Print Preview"
+                        aria-label="Print live preview"
+                      >
+                        <Printer size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setIsFullscreenPreviewOpen(true)}
+                        title="Full-Screen Preview"
+                        aria-label="Open full-screen preview"
+                      >
+                        <Maximize2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* A4 White Paper Scroll Stage */}
+                  <div className="doc-preview-paper-stage">
+                    {renderLiveA4Paper(safePreviewPage)}
+                  </div>
+
+                  {/* Action Controls Footer */}
+                  <div className="doc-preview-actions-footer">
+                    {generatedResult ? (
+                      <>
+                        {generatedResult.aiImprovements && (
+                          <div className="doc-ai-notes-banner">
+                            <strong>Stic AI Enhancements:</strong> {generatedResult.aiImprovements}
+                          </div>
+                        )}
+
+                        <div className="doc-preview-archive-row">
+                          <select
+                            className="form-control"
+                            value={aiProgramId}
+                            onChange={(e) => {
+                              setAiProgramId(e.target.value);
+                              setSavedToDocsDone(false);
+                            }}
+                          >
+                            <option value="">-- Save to Program --</option>
+                            {programsList.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.program_code})
+                              </option>
+                            ))}
+                            <option value="__general__">General STIC Archive</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={savingToDocs || savedToDocsDone}
+                            onClick={handleUploadGeneratedToProgramDocs}
+                          >
+                            <Upload size={14} />
+                            <span>{savedToDocsDone ? 'Archived ✓' : savingToDocs ? 'Saving...' : 'Save to Program Docs'}</span>
+                          </button>
+                        </div>
+
+                        <div className="doc-preview-export-grid">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              if ((generatedResult.file_type || '').toLowerCase() === 'pdf') {
+                                triggerDownload(generatedResult.download_url, generatedResult.file_name);
+                              } else {
+                                handleGenerateWithSticAi('pdf');
+                              }
+                            }}
+                            disabled={generating}
+                            data-testid="preview-download-pdf-btn"
+                          >
+                            <Download size={14} />
+                            <span>Download PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              if ((generatedResult.file_type || '').toLowerCase() === 'docx') {
+                                triggerDownload(generatedResult.download_url, generatedResult.file_name);
+                              } else {
+                                handleGenerateWithSticAi('docx');
+                              }
+                            }}
+                            disabled={generating}
+                            data-testid="preview-download-docx-btn"
+                          >
+                            <Download size={14} />
+                            <span>Download Word (.docx)</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => setActiveTab('event-template')}
+                          >
+                            <Edit3 size={14} /> Edit Document
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => handleGenerateWithSticAi()}
+                            disabled={generating}
+                          >
+                            <RefreshCw size={14} className={generating ? 'spin' : ''} /> Regenerate
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={savingDraft}
+                            onClick={handleSaveDraft}
+                          >
+                            <Save size={14} /> Save Draft
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="doc-preview-export-grid">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={handleGenerateWithSticAi}
+                          disabled={generating}
+                        >
+                          <Sparkles size={14} /> Generate Report
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={savingDraft}
+                          onClick={handleSaveDraft}
+                        >
+                          <Save size={14} /> Save Draft
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={handleCopyText}
+                        >
+                          {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy Text'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </aside>
+              )}
+            </div>
+
+            {/* DOCUMENT HISTORY MODAL */}
+            {isHistoryOpen && (
+              <div className="modal-overlay" onClick={() => setIsHistoryOpen(false)}>
+                <div className="modal-card" style={{ maxWidth: '640px' }} onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <History size={18} color="#ea580c" /> Document History &amp; Saved Drafts
+                    </h3>
+                    <button type="button" className="btn-icon" onClick={() => setIsHistoryOpen(false)} aria-label="Close document history">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '65vh', overflowY: 'auto' }}>
+                    {draftsList.length === 0 ? (
+                      <p style={{ color: 'var(--text-muted)', margin: 0 }}>No saved drafts yet. Click Save Draft to store a report draft.</p>
+                    ) : (
+                      draftsList.map((dr) => {
+                        const mapCount = countSelectedMappings(dr.outcome_mapping);
+                        return (
+                          <div key={dr.id} className="doc-history-row">
+                            <div>
+                              <strong>{dr.title}</strong>
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                {dr.category || 'Report'} · {(dr.output_format || 'docx').toUpperCase()} · {mapCount} Outcome cells mapped
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => {
+                                  handleSelectDraft(dr);
+                                  setIsHistoryOpen(false);
+                                }}
+                              >
+                                Restore
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => handleDeleteDraft(dr.id)}
+                                aria-label={`Delete draft ${dr.title}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
-            ) : (
-              <div
-                style={{
-                  background: 'var(--bg-surface)',
-                  border: '1.5px dashed var(--border-subtle)',
-                  borderRadius: 'var(--radius-xl)',
-                  padding: '54px 24px',
-                  textAlign: 'center'
-                }}
-              >
-                <Bot size={44} style={{ color: '#ea580c', margin: '0 auto 12px' }} />
-                <h4 style={{ color: 'var(--text-main)', fontWeight: 600, marginBottom: '6px' }}>
-                  Stic AI Ready
-                </h4>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', maxWidth: '360px', margin: '0 auto', lineHeight: 1.6 }}>
-                  Upload any DOCX, PPTX, or PDF template on the left (or skip for clean DOCX), type your notes, and click <strong>Generate Document with Stic AI</strong>.
-                </p>
+            )}
+
+            {/* FULL-SCREEN A4 PREVIEW MODAL */}
+            {isFullscreenPreviewOpen && (
+              <div className="modal-overlay" onClick={() => setIsFullscreenPreviewOpen(false)}>
+                <div
+                  className="modal-card"
+                  style={{ maxWidth: '94vw', width: '980px', maxHeight: '94vh', display: 'flex', flexDirection: 'column' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="modal-header">
+                    <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Eye size={18} color="#ea580c" /> Full-Screen Live A4 Preview · Page {safePreviewPage} of {totalPreviewPages}
+                    </h3>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      {totalPreviewPages > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={safePreviewPage <= 1}
+                            onClick={() => setPreviewPageNum((p) => Math.max(1, p - 1))}
+                          >
+                            <ChevronLeft size={14} /> Prev
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={safePreviewPage >= totalPreviewPages}
+                            onClick={() => setPreviewPageNum((p) => Math.min(totalPreviewPages, p + 1))}
+                          >
+                            Next <ChevronRight size={14} />
+                          </button>
+                        </>
+                      )}
+                      {generatedResult && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => triggerDownload(generatedResult.download_url, generatedResult.file_name)}
+                        >
+                          <Download size={14} /> Download
+                        </button>
+                      )}
+                      <button type="button" className="btn-icon" onClick={() => setIsFullscreenPreviewOpen(false)} aria-label="Close full screen preview">
+                        <X size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="modal-body" style={{ overflow: 'auto', padding: '24px', background: 'rgba(15, 23, 42, 0.14)', display: 'flex', justifyContent: 'center' }}>
+                    {renderLiveA4Paper(safePreviewPage)}
+                  </div>
+                </div>
               </div>
             )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ============================================================ */}
       {/* 2. PROGRAM DOCUMENTS ARCHIVE (SYNCED WITH PROGRAMS & EVENTS) */}

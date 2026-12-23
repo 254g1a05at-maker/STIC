@@ -581,6 +581,20 @@ async function initSqliteSchema() {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_stic_event_ai_notes_ctx ON stic_event_ai_notes(context_key);
+
+    -- OFFICIAL STIC HOMEPAGE DOCUMENT (PDF VIEWER & ADMIN PUBLISH/UNPUBLISH)
+    CREATE TABLE IF NOT EXISTS official_stic_documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      file_url TEXT NOT NULL,
+      file_name TEXT,
+      file_size INTEGER DEFAULT 0,
+      page_count INTEGER DEFAULT 1,
+      is_published INTEGER DEFAULT 1,
+      uploaded_by TEXT DEFAULT 'admin',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   try {
@@ -979,6 +993,19 @@ async function initPgSchema() {
       updated_by TEXT DEFAULT 'admin',
       updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS official_stic_documents (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      file_url TEXT NOT NULL,
+      file_name TEXT,
+      file_size INTEGER DEFAULT 0,
+      page_count INTEGER DEFAULT 1,
+      is_published INTEGER DEFAULT 1,
+      uploaded_by TEXT DEFAULT 'admin',
+      created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 }
 
@@ -1002,6 +1029,7 @@ const ORDERED_TABLES = [
   'custom_templates',
   'document_drafts',
   'stic_event_ai_notes',
+  'official_stic_documents',
   'audit_logs',
   'activity_logs'
 ];

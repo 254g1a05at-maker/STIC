@@ -10,9 +10,9 @@ import {
   Images
 } from 'lucide-react';
 
-const AUTOPLAY_MS = 2000;
+const AUTOPLAY_MS = 4000;
 const RESUME_DELAY_MS = 2000;
-const TRANSITION_MS = 500;
+const TRANSITION_MS = 780;
 
 function getVisibleSlidesCount(width, viewMode) {
   if (viewMode === 'mobile' || width < 640) return 1;
@@ -426,8 +426,16 @@ export default function ShowcasePhotoCarousel({
                   <article className={`showcase-carousel-card ${isCenter ? 'is-center' : ''}`}>
                     <div
                       className="showcase-carousel-media"
-                      onClick={() => handleCardPreview(photo)}
-                      title="Click to open fullscreen preview"
+                      onClick={() => {
+                        if (pointerStateRef.current.wasDragged) return;
+                        if (!isCenter && Math.abs(rel) >= 1) {
+                          scheduleAutoplayResume();
+                          stepBy(rel);
+                          return;
+                        }
+                        handleCardPreview(photo);
+                      }}
+                      title={isCenter ? 'Click to open fullscreen preview' : 'Click to bring forward'}
                     >
                       <img
                         src={photo.photo_url}

@@ -2,10 +2,11 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
+const { PDFDocument } = require('pdf-lib');
 const { db, clearDemoData, seedInitialDemoData } = require('../db');
 const { requireAuth, checkPermission } = require('../auth');
 const { logActivity } = require('../activity');
-const { upload, saveUploadedFile } = require('../upload');
+const { upload, saveUploadedFile, removeStoredFile } = require('../upload');
 
 // GET /api/settings (get all club settings)
 router.get('/', requireAuth, async (req, res) => {
@@ -497,6 +498,12 @@ const DEFAULT_HOME_SHOWCASE = {
     { id: 'tt-oct', month: 10, date_label: 'Week 3 · Oct', title: 'Industry Expert Talk & Patent Filing Seminar', wing: 'Project & Innovation', category: 'Seminar', status: 'Planned' },
     { id: 'tt-nov', month: 11, date_label: 'Week 2 · Nov', title: 'Student Prototype Expo & Department Demo Day', wing: 'All Wings', category: 'Showcase', status: 'Planned' },
     { id: 'tt-dec', month: 12, date_label: 'Week 2 · Dec', title: 'Annual STIC Impact Review, NAAC Archive & Awards', wing: 'HOD & Executive Council', category: 'Annual Review', status: 'Planned' }
+  ],
+  vision: 'To foster a multidisciplinary ecosystem in Computer Science & Engineering where students innovate sustainable, socially impactful, and globally competitive technological solutions aligned with the UN Sustainable Development Goals.',
+  mission: [
+    'Empower students through hands-on workshops, hackathons, and collaborative research labs focused on green computing, AI, and IoT.',
+    'Bridge academia and industry mentorship to transform classroom knowledge into deployable prototypes, patents, and open-source innovations.',
+    'Promote technical leadership, ethical engineering, and holistic documentation contributing directly to institutional excellence and NAAC / NBA outcomes.'
   ]
 };
 
@@ -547,7 +554,9 @@ router.get('/home-showcase', requireAuth, async (req, res) => {
         achievements: Array.isArray(parsedContent.achievements) ? parsedContent.achievements : DEFAULT_HOME_SHOWCASE.achievements,
         action_plan: Array.isArray(parsedContent.action_plan) ? parsedContent.action_plan : DEFAULT_HOME_SHOWCASE.action_plan,
         outcomes: Array.isArray(parsedContent.outcomes) ? parsedContent.outcomes : DEFAULT_HOME_SHOWCASE.outcomes,
-        yearly_timetable: Array.isArray(parsedContent.yearly_timetable) ? parsedContent.yearly_timetable : DEFAULT_HOME_SHOWCASE.yearly_timetable
+        yearly_timetable: Array.isArray(parsedContent.yearly_timetable) ? parsedContent.yearly_timetable : DEFAULT_HOME_SHOWCASE.yearly_timetable,
+        vision: typeof parsedContent.vision === 'string' && parsedContent.vision.trim() ? parsedContent.vision : DEFAULT_HOME_SHOWCASE.vision,
+        mission: Array.isArray(parsedContent.mission) && parsedContent.mission.length > 0 ? parsedContent.mission : DEFAULT_HOME_SHOWCASE.mission
       }
     });
   } catch (err) {
@@ -727,7 +736,9 @@ router.put('/home-content', requireAuth, async (req, res) => {
       achievements: Array.isArray(payload.achievements) ? payload.achievements : (currentRaw.achievements || DEFAULT_HOME_SHOWCASE.achievements),
       action_plan: Array.isArray(payload.action_plan) ? payload.action_plan : (currentRaw.action_plan || DEFAULT_HOME_SHOWCASE.action_plan),
       outcomes: Array.isArray(payload.outcomes) ? payload.outcomes : (currentRaw.outcomes || DEFAULT_HOME_SHOWCASE.outcomes),
-      yearly_timetable: Array.isArray(payload.yearly_timetable) ? payload.yearly_timetable : (currentRaw.yearly_timetable || DEFAULT_HOME_SHOWCASE.yearly_timetable)
+      yearly_timetable: Array.isArray(payload.yearly_timetable) ? payload.yearly_timetable : (currentRaw.yearly_timetable || DEFAULT_HOME_SHOWCASE.yearly_timetable),
+      vision: typeof payload.vision === 'string' ? payload.vision.trim() : (currentRaw.vision || DEFAULT_HOME_SHOWCASE.vision),
+      mission: Array.isArray(payload.mission) ? payload.mission.map((m) => String(m || '').trim()).filter(Boolean) : (currentRaw.mission || DEFAULT_HOME_SHOWCASE.mission)
     };
 
     await upsertSettingValue('home_showcase_content', JSON.stringify(nextContent));
@@ -735,13 +746,193 @@ router.put('/home-content', requireAuth, async (req, res) => {
     logActivity(req, {
       department: 'Home Showcase',
       action: 'Updated',
-      change: 'Updated Home page achievements, action plan, outcomes & yearly timetable'
+      change: 'Updated Home page vision, mission, achievements, action plan, outcomes & yearly timetable'
     });
 
     return res.json({ success: true, message: 'Home showcase content saved.', data: nextContent });
   } catch (err) {
     console.error('[HOME CONTENT PUT ERROR]', err);
     return res.status(500).json({ success: false, message: 'Failed to save home showcase content.' });
+  }
+});
+
+// ============================================================
+// OFFICIAL STIC DOCUMENT MANAGEMENT (EMBEDDED HOMEPAGE PDF)
+// ============================================================
+
+function canManageOfficialDocument(user) {
+  if (!user) return false;
+  if (!user.is_website_handler) return true;
+  return user.permissions?.manage_documents !== false || user.permissions?.manage_system_security === true;
+}
+
+// GET /api/settings/official-documents
+router.get('/official-documents', requireAuth, async (req, res) => {
+  try {
+    const rows = await db
+      .prepare('SELECT * FROM official_stic_documents ORDER BY updated_at DESC, id DESC')
+      .all();
+    const published = rows.filter((r) => Number(r.is_published) === 1);
+    const latestPublished = published[0] || null;
+    const isAdmin = canManageOfficialDocument(req.user);
+
+    return res.json({
+      success: true,
+      data: {
+        latest_published: latestPublished,
+        documents: isAdmin ? rows : published
+      }
+    });
+  } catch (err) {
+    console.error('[OFFICIAL DOCS GET ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to load Official STIC Documents.' });
+  }
+});
+
+// POST /api/settings/official-documents — Upload new Official STIC PDF document
+router.post('/official-documents', requireAuth, upload.single('document'), async (req, res) => {
+  try {
+    if (!canManageOfficialDocument(req.user)) {
+      return res.status(403).json({ success: false, message: 'Not authorized to manage Official STIC Document.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please choose a PDF file to upload.' });
+    }
+    const ext = path.extname(req.file.originalname || '').toLowerCase();
+    if (ext !== '.pdf' && req.file.mimetype !== 'application/pdf') {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ success: false, message: 'Only PDF files are supported for the Official STIC Document viewer.' });
+    }
+
+    let pageCount = 1;
+    try {
+      const pdfDoc = await PDFDocument.load(fs.readFileSync(req.file.path), { ignoreEncryption: true });
+      pageCount = Math.max(1, pdfDoc.getPageCount());
+    } catch {
+      pageCount = 1;
+    }
+
+    const fileSize = req.file.size || fs.statSync(req.file.path).size || 0;
+    const fileUrl = await saveUploadedFile(req.file, 'documents');
+    const cleanTitle = String(req.body?.title || '').trim() || req.file.originalname.replace(/\.pdf$/i, '') || 'Official STIC Document';
+    const isPublished = req.body?.is_published === '0' || req.body?.is_published === 'false' || req.body?.is_published === false ? 0 : 1;
+
+    const result = await db.prepare(`
+      INSERT INTO official_stic_documents (title, file_url, file_name, file_size, page_count, is_published, uploaded_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(cleanTitle, fileUrl, req.file.originalname, fileSize, pageCount, isPublished, req.user?.username || 'admin');
+
+    const created = await db.prepare('SELECT * FROM official_stic_documents WHERE id = ?').get(result.lastInsertRowid);
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Uploaded',
+      change: `Uploaded Official STIC Document "${cleanTitle}" (${pageCount} pages)`
+    });
+
+    return res.status(201).json({ success: true, message: 'Official STIC Document uploaded.', data: created });
+  } catch (err) {
+    console.error('[OFFICIAL DOC POST ERROR]', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to upload Official STIC Document.' });
+  }
+});
+
+// PUT /api/settings/official-documents/:id — Replace PDF, Edit Title, or Publish/Unpublish
+router.put('/official-documents/:id', requireAuth, upload.single('document'), async (req, res) => {
+  try {
+    if (!canManageOfficialDocument(req.user)) {
+      return res.status(403).json({ success: false, message: 'Not authorized to update Official STIC Document.' });
+    }
+    const docId = Number(req.params.id);
+    const existing = await db.prepare('SELECT * FROM official_stic_documents WHERE id = ?').get(docId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Official STIC Document not found.' });
+    }
+
+    let nextUrl = existing.file_url;
+    let nextName = existing.file_name;
+    let nextSize = existing.file_size;
+    let nextPages = existing.page_count || 1;
+
+    if (req.file) {
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      if (ext !== '.pdf' && req.file.mimetype !== 'application/pdf') {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ success: false, message: 'Replacement file must be a valid PDF.' });
+      }
+      try {
+        const pdfDoc = await PDFDocument.load(fs.readFileSync(req.file.path), { ignoreEncryption: true });
+        nextPages = Math.max(1, pdfDoc.getPageCount());
+      } catch {
+        nextPages = 1;
+      }
+      nextName = req.file.originalname;
+      nextSize = req.file.size || fs.statSync(req.file.path).size || 0;
+      nextUrl = await saveUploadedFile(req.file, 'documents');
+      if (existing.file_url && existing.file_url !== nextUrl) {
+        await removeStoredFile(existing.file_url).catch(() => {});
+      }
+    }
+
+    const nextTitle = req.body?.title !== undefined ? (String(req.body.title).trim() || existing.title) : existing.title;
+    const nextPublished = req.body?.is_published !== undefined
+      ? (req.body.is_published === '1' || req.body.is_published === 'true' || req.body.is_published === true || req.body.is_published === 1 ? 1 : 0)
+      : existing.is_published;
+
+    await db.prepare(`
+      UPDATE official_stic_documents SET
+        title = ?,
+        file_url = ?,
+        file_name = ?,
+        file_size = ?,
+        page_count = ?,
+        is_published = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(nextTitle, nextUrl, nextName, nextSize, nextPages, nextPublished, docId);
+
+    const updated = await db.prepare('SELECT * FROM official_stic_documents WHERE id = ?').get(docId);
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Updated',
+      change: `Updated Official STIC Document "${nextTitle}" (published=${nextPublished})`
+    });
+
+    return res.json({ success: true, message: 'Official STIC Document updated.', data: updated });
+  } catch (err) {
+    console.error('[OFFICIAL DOC PUT ERROR]', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to update Official STIC Document.' });
+  }
+});
+
+// DELETE /api/settings/official-documents/:id
+router.delete('/official-documents/:id', requireAuth, async (req, res) => {
+  try {
+    if (!canManageOfficialDocument(req.user)) {
+      return res.status(403).json({ success: false, message: 'Not authorized to delete Official STIC Document.' });
+    }
+    const docId = Number(req.params.id);
+    const existing = await db.prepare('SELECT * FROM official_stic_documents WHERE id = ?').get(docId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Official STIC Document not found.' });
+    }
+
+    if (existing.file_url) {
+      await removeStoredFile(existing.file_url).catch(() => {});
+    }
+    await db.prepare('DELETE FROM official_stic_documents WHERE id = ?').run(docId);
+
+    logActivity(req, {
+      department: 'Home Showcase',
+      action: 'Deleted',
+      change: `Deleted Official STIC Document "${existing.title}"`
+    });
+
+    return res.json({ success: true, message: 'Official STIC Document deleted.' });
+  } catch (err) {
+    console.error('[OFFICIAL DOC DELETE ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete Official STIC Document.' });
   }
 });
 

@@ -2536,6 +2536,23 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload)
     }),
+  getOfficialDocuments: () => request('/settings/official-documents'),
+  uploadOfficialDocument: (formData) =>
+    request('/settings/official-documents', {
+      method: 'POST',
+      body: formData
+    }),
+  updateOfficialDocument: (id, body) => {
+    const isFormData = body instanceof FormData;
+    return request(`/settings/official-documents/${id}`, {
+      method: 'PUT',
+      body: isFormData ? body : JSON.stringify(body)
+    });
+  },
+  deleteOfficialDocument: (id) =>
+    request(`/settings/official-documents/${id}`, {
+      method: 'DELETE'
+    }),
   clearDemoData: () =>
     request('/settings/clear-demo-data', {
       method: 'POST'

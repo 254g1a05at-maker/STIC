@@ -24,11 +24,13 @@ import {
   Download,
   ShieldCheck,
   Sun,
-  Moon
+  Moon,
+  FileText
 } from 'lucide-react';
 import { api, authState } from '../api';
 import SRITLogo from '../components/SRITLogo';
 import ShowcasePhotoCarousel from '../components/ShowcasePhotoCarousel';
+import OfficialDocumentSection from '../components/OfficialDocumentSection';
 
 const STATUS_BADGE_CLASS = {
   Completed: 'badge-success',
@@ -123,6 +125,14 @@ export default function HomeView({
   const [achievements, setAchievements] = useState([]);
   const [actionPlan, setActionPlan] = useState([]);
   const [outcomes, setOutcomes] = useState([]);
+  const [visionText, setVisionText] = useState(
+    'To foster a multidisciplinary ecosystem in Computer Science & Engineering where students innovate sustainable, socially impactful, and globally competitive technological solutions aligned with the UN Sustainable Development Goals.'
+  );
+  const [missionItems, setMissionItems] = useState([
+    'Empower students through hands-on workshops, hackathons, and collaborative research labs focused on green computing, AI, and IoT.',
+    'Bridge academia and industry mentorship to transform classroom knowledge into deployable prototypes, patents, and open-source innovations.',
+    'Promote technical leadership, ethical engineering, and holistic documentation contributing directly to institutional excellence and NAAC / NBA outcomes.'
+  ]);
 
   const [activePhaseIdx, setActivePhaseIdx] = useState(0);
   const [eventFilter, setEventFilter] = useState('ALL');
@@ -136,8 +146,11 @@ export default function HomeView({
   const [lightboxPic, setLightboxPic] = useState(null);
 
   const canManagePhotos = !currentUser?.is_website_handler || currentUser?.permissions?.manage_photos !== false;
+  const canManageHomeAdmin = !currentUser?.is_website_handler || currentUser?.permissions?.manage_documents !== false || currentUser?.permissions?.manage_system_security === true;
 
-  // Content editors (Achievements & Outcomes)
+  // Content editors (Vision & Mission, Achievements, Outcomes)
+  const [isVmModalOpen, setIsVmModalOpen] = useState(false);
+  const [vmForm, setVmForm] = useState({ vision: '', missionText: '' });
   const [isAchModalOpen, setIsAchModalOpen] = useState(false);
   const [editingAch, setEditingAch] = useState(null);
   const [achForm, setAchForm] = useState({ metric: '', title: '', subtitle: '', description: '' });
@@ -149,6 +162,8 @@ export default function HomeView({
   const [savingContent, setSavingContent] = useState(false);
 
   const heroFileRef = useRef(null);
+  const visionMissionRef = useRef(null);
+  const officialDocRef = useRef(null);
   const achievementsRef = useRef(null);
   const eventsRef = useRef(null);
   const actionPlanRef = useRef(null);
@@ -191,6 +206,8 @@ export default function HomeView({
       setAchievements(Array.isArray(d.achievements) ? d.achievements : []);
       setActionPlan(Array.isArray(d.action_plan) ? d.action_plan : []);
       setOutcomes(Array.isArray(d.outcomes) ? d.outcomes : []);
+      if (typeof d.vision === 'string' && d.vision.trim()) setVisionText(d.vision.trim());
+      if (Array.isArray(d.mission) && d.mission.length > 0) setMissionItems(d.mission);
     } catch (err) {
       if (showToast) showToast('error', 'Home Showcase Error', err.message || 'Could not load Home Showcase.');
     }
@@ -421,6 +438,32 @@ export default function HomeView({
     }
   };
 
+  // Vision & Mission Modal CRUD
+  const openVisionMissionModal = () => {
+    setVmForm({
+      vision: visionText,
+      missionText: missionItems.join('\n')
+    });
+    setIsVmModalOpen(true);
+  };
+
+  const handleSaveVisionMission = async (e) => {
+    e.preventDefault();
+    const cleanVision = vmForm.vision.trim();
+    const cleanMission = vmForm.missionText
+      .split(/\r?\n+/)
+      .map((line) => line.replace(/^[\u2022\-*]\s*/, '').trim())
+      .filter(Boolean);
+    if (!cleanVision || cleanMission.length === 0) {
+      showToast?.('error', 'Required Fields', 'Please enter both Vision and at least one Mission statement.');
+      return;
+    }
+    setVisionText(cleanVision);
+    setMissionItems(cleanMission);
+    setIsVmModalOpen(false);
+    await persistContent({ vision: cleanVision, mission: cleanMission }, 'Vision & Mission Updated');
+  };
+
   // Achievement CRUD
   const openAchModal = (ach = null) => {
     if (ach) {
@@ -500,26 +543,61 @@ export default function HomeView({
       />
 
       {/* ================================================================ */}
+      {/* FLOATING STICKY LIQUID GLASS TOP NAVBAR                          */}
+      {/* ================================================================ */}
+      <header className="home-sticky-navbar" data-testid="home-sticky-navbar">
+        <div className="home-navbar-left">
+          <img
+            src="/srit_logo_exact_dark.png"
+            alt="SRIT Crest"
+            className="home-college-round-emblem"
+          />
+          <SRITLogo height={44} />
+          <div className="home-navbar-brand-text">
+            <strong>Srinivasa Ramanujan Institute of Technology</strong>
+            <span>AUTONOMOUS · CSE – STIC Showcase</span>
+          </div>
+        </div>
+
+        <nav className="home-navbar-links" aria-label="Homepage Sections">
+          <button type="button" onClick={() => scrollToSection(visionMissionRef)}>Vision &amp; Mission</button>
+          <button type="button" onClick={() => scrollToSection(officialDocRef)}>Official Doc</button>
+          <button type="button" onClick={() => scrollToSection(galleryRef)}>Gallery</button>
+          <button type="button" onClick={() => scrollToSection(achievementsRef)}>Achievements</button>
+          <button type="button" onClick={() => scrollToSection(eventsRef)}>Events</button>
+        </nav>
+
+        <div className="home-navbar-actions">
+          {onToggleTheme && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm home-nav-theme-btn"
+              onClick={onToggleTheme}
+              title="Switch Light / Dark Theme"
+              data-testid="home-top-theme-btn"
+            >
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary home-nav-dashboard-btn"
+            onClick={() => setView('dashboard')}
+            data-testid="home-top-dashboard-btn"
+          >
+            <LayoutDashboard size={17} />
+            <span>Open Executive Dashboard</span>
+            <ArrowRight size={15} />
+          </button>
+        </div>
+      </header>
+
+      {/* ================================================================ */}
       {/* 1. MNC AI COMMAND HERO (INSTITUTION + CLUB IDENTITY + TIMETABLE) */}
       {/* ================================================================ */}
       <section className="home-hero-shell">
         <div className="home-hero-grid-bg" aria-hidden="true" />
-
-        {/* Top Institutional Bar with Right-Top Dashboard SRIT Logo */}
-        <div className="home-hero-top-bar">
-          <div className="home-college-pill">
-            <img
-              src="/srit_logo_exact_dark.png"
-              alt="SRIT Emblem"
-              className="home-college-round-emblem"
-            />
-            <span>SRINIVASA RAMANUJAN INSTITUTE OF TECHNOLOGY (AUTONOMOUS) · ANANTAPUR</span>
-          </div>
-
-          <div className="home-hero-srit-corner" title="Srinivasa Ramanujan Institute of Technology (SRIT)">
-            <SRITLogo height={50} />
-          </div>
-        </div>
 
         <div className="home-hero-content">
           {/* Left Narrative & AI Navigation Matrix */}
@@ -534,13 +612,19 @@ export default function HomeView({
               <span className="home-hero-title-accent">Innovation Club</span>
             </h1>
 
-            <p className="home-hero-subtitle">
+            <p className="home-hero-subtitle description">
               Department of Computer Science &amp; Engineering · Official Executive Showcase,
-              Achievements Matrix, Flagship Events, Strategic Action Plan, and Measurable SDG Outcomes.
+              Vision &amp; Mission, Official Charter Document, Achievements Matrix, Strategic Action Plan, and SDG Outcomes.
             </p>
 
             {/* Quick Section Jump Pills (AI Console Style) */}
             <div className="home-quick-nav-pills">
+              <button type="button" className="home-nav-chip" onClick={() => scrollToSection(visionMissionRef)}>
+                <Sparkles size={14} /> Vision &amp; Mission
+              </button>
+              <button type="button" className="home-nav-chip" onClick={() => scrollToSection(officialDocRef)}>
+                <FileText size={14} /> Official Document
+              </button>
               <button type="button" className="home-nav-chip" onClick={() => scrollToSection(galleryRef)}>
                 <ImagePlus size={14} /> Spotlight Pictures
               </button>
@@ -558,38 +642,26 @@ export default function HomeView({
               </button>
             </div>
 
-            {/* Primary MNC CTAs */}
+            {/* Primary MNC CTAs (Duplicate Dashboard Button Removed — Dashboard Lives in Top Navbar) */}
             <div className="home-hero-cta-row">
               <button
                 type="button"
                 className="btn btn-primary home-cta-primary"
-                onClick={() => setView('dashboard')}
+                onClick={() => setView('programs')}
               >
-                <LayoutDashboard size={17} />
-                <span>Open Executive Dashboard</span>
-                <ArrowRight size={16} />
+                <CalendarDays size={16} />
+                <span>Explore Programs ({totalEventsCount})</span>
+                <ArrowRight size={15} />
               </button>
 
               <button
                 type="button"
                 className="btn btn-outline home-cta-secondary"
-                onClick={() => setView('programs')}
+                onClick={() => scrollToSection(officialDocRef)}
               >
-                <CalendarDays size={16} />
-                <span>Explore Programs ({totalEventsCount})</span>
+                <FileText size={16} />
+                <span>Official STIC Document</span>
               </button>
-
-              {onToggleTheme && (
-                <button
-                  type="button"
-                  className="btn btn-outline home-cta-secondary"
-                  onClick={onToggleTheme}
-                  title="Switch Light / Dark Theme"
-                >
-                  {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-                  <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
-                </button>
-              )}
             </div>
           </div>
 
@@ -694,7 +766,71 @@ export default function HomeView({
       </section>
 
       {/* ================================================================ */}
-      {/* 2. SPOTLIGHT PICTURES CAROUSEL (SYNCED WITH PHOTO GALLERY DB)    */}
+      {/* 2. VISION & MISSION SECTION (EQUAL-HEIGHT LIQUID GLASS CARDS)    */}
+      {/* ================================================================ */}
+      <section ref={visionMissionRef} id="vision-mission" className="home-section" data-testid="vision-mission-section">
+        <div className="home-section-header">
+          <div>
+            <div className="home-section-eyebrow">
+              <Compass size={14} /> INSTITUTIONAL CHARTER &amp; PURPOSE
+            </div>
+            <h2>Vision &amp; Mission</h2>
+            <p className="description">Guiding principles steering CSE – STIC toward sustainable innovation and technical leadership at SRIT.</p>
+          </div>
+          {canManageHomeAdmin && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={openVisionMissionModal} data-testid="edit-vision-mission-btn">
+              <Edit2 size={14} /> Edit Vision &amp; Mission
+            </button>
+          )}
+        </div>
+
+        <div className="home-vm-grid">
+          <div className="home-vm-card is-vision" data-testid="home-vision-card">
+            <div className="home-vm-card-head">
+              <span className="home-vm-icon is-green">
+                <Eye size={22} />
+              </span>
+              <div>
+                <span className="home-vm-eyebrow is-green">LONG-TERM ASPIRATION</span>
+                <h3>Our Vision</h3>
+              </div>
+            </div>
+            <p className="vision-description">{visionText}</p>
+          </div>
+
+          <div className="home-vm-card is-mission" data-testid="home-mission-card">
+            <div className="home-vm-card-head">
+              <span className="home-vm-icon is-orange">
+                <Target size={22} />
+              </span>
+              <div>
+                <span className="home-vm-eyebrow is-orange">CORE OBJECTIVES</span>
+                <h3>Our Mission</h3>
+              </div>
+            </div>
+            <ul className="home-vm-mission-list">
+              {missionItems.map((statement, idx) => (
+                <li key={`vm-m-${idx}`} className="mission-description">
+                  <CheckCircle2 size={16} color="#ea580c" style={{ flexShrink: 0, marginTop: '3px' }} />
+                  <span>{statement}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================ */}
+      {/* 3. OFFICIAL STIC DOCUMENT VIEWER & ADMIN MANAGEMENT              */}
+      {/* ================================================================ */}
+      <OfficialDocumentSection
+        sectionRef={officialDocRef}
+        canManage={canManageHomeAdmin}
+        showToast={showToast}
+      />
+
+      {/* ================================================================ */}
+      {/* 4. SPOTLIGHT PICTURES CAROUSEL (SYNCED WITH PHOTO GALLERY DB)    */}
       {/* ================================================================ */}
       <section ref={galleryRef} className="home-section">
         <div className="home-section-header">
@@ -799,7 +935,7 @@ export default function HomeView({
               </div>
               <h3>{ach.title}</h3>
               {ach.subtitle && <div className="home-achievement-sub">{ach.subtitle}</div>}
-              <p>{ach.description}</p>
+              <p className="achievement-description">{ach.description}</p>
             </div>
           ))}
         </div>
@@ -900,7 +1036,7 @@ export default function HomeView({
                   <h4>{out.label}</h4>
                 </div>
               </div>
-              <p>{out.detail}</p>
+              <p className="card-description">{out.detail}</p>
             </div>
           ))}
         </div>
@@ -959,7 +1095,7 @@ export default function HomeView({
                   </span>
                 </div>
                 <h3>{prog.name}</h3>
-                <p>{prog.description || 'Technical & sustainability initiative organized by CSE – STIC at SRIT.'}</p>
+                <p className="event-description">{prog.description || 'Technical & sustainability initiative organized by CSE – STIC at SRIT.'}</p>
                 <div className="home-event-meta">
                   <span><CalendarDays size={13} /> {prog.program_date || prog.event_date || 'Scheduled'}</span>
                   <span><MapPin size={13} /> {prog.venue || 'SRIT Campus'}</span>
@@ -1145,6 +1281,49 @@ export default function HomeView({
           </div>
         );
       })()}
+
+      {isVmModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsVmModalOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '580px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Edit Official Vision &amp; Mission</h3>
+              <button className="btn-icon" onClick={() => setIsVmModalOpen(false)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleSaveVisionMission}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div className="form-group">
+                  <label className="form-label">Vision Statement *</label>
+                  <textarea
+                    rows={4}
+                    required
+                    className="form-textarea"
+                    value={vmForm.vision}
+                    onChange={(e) => setVmForm({ ...vmForm, vision: e.target.value })}
+                    data-testid="edit-vision-textarea"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Mission Statements (One per line) *</label>
+                  <textarea
+                    rows={5}
+                    required
+                    className="form-textarea"
+                    value={vmForm.missionText}
+                    onChange={(e) => setVmForm({ ...vmForm, missionText: e.target.value })}
+                    data-testid="edit-mission-textarea"
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setIsVmModalOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={savingContent} data-testid="save-vision-mission-btn">
+                  {savingContent ? 'Saving...' : 'Save Vision & Mission'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {isAchModalOpen && (
         <div className="modal-overlay" onClick={() => setIsAchModalOpen(false)}>

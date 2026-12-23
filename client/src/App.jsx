@@ -8,6 +8,7 @@ import Toast from './components/Toast';
 import SiteFooter from './components/SiteFooter';
 import SticAiBot from './components/SticAiBot';
 import LiquidGlassBackdrop from './components/LiquidGlassBackdrop';
+import { createEmptyOutcomeMapping } from './utils/outcomeMapping';
 
 import LoginView from './views/LoginView';
 
@@ -97,6 +98,7 @@ export default function App() {
   const [currentView, setCurrentView] = useState('home');
   const [selectedProgramId, setSelectedProgramId] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [liveOutcomeMapping, setLiveOutcomeMapping] = useState(() => createEmptyOutcomeMapping());
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     return localStorage.getItem('stic_sidebar_collapsed') === 'true';
@@ -478,6 +480,8 @@ export default function App() {
               allPrograms={allPrograms}
               openAddTrigger={quickActionType === 'document'}
               onCloseAddTrigger={() => setQuickActionType(null)}
+              outcomeMapping={liveOutcomeMapping}
+              onOutcomeMappingChange={setLiveOutcomeMapping}
             />
           )}
 
@@ -597,6 +601,7 @@ export default function App() {
         selectedProgramId={selectedProgramId}
         currentUser={currentUser}
         isMobile={isMobile}
+        outcomeMapping={liveOutcomeMapping}
       />
 
       {/* Global Toast Stack */}

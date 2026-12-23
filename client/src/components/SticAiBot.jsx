@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, X, Sparkles, RotateCcw, Copy, Check, MessageSquare } from 'lucide-react';
 import { api } from '../api';
+import {
+  normalizeOutcomeMapping,
+  countSelectedMappings,
+  formatOutcomeMappingLines
+} from '../utils/outcomeMapping';
 
 const VIEW_LABELS = {
   login: 'Member Login Page',
@@ -127,7 +132,8 @@ export default function SticAiBot({
   currentView,
   selectedProgramId,
   currentUser,
-  isMobile
+  isMobile,
+  outcomeMapping = null
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isWaving, setIsWaving] = useState(false);
@@ -135,6 +141,11 @@ export default function SticAiBot({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState(null);
+
+  const normalizedOutcomeMapping = normalizeOutcomeMapping(outcomeMapping);
+  const outcomeLines = formatOutcomeMappingLines(normalizedOutcomeMapping);
+  const outcomeSelectedCount = countSelectedMappings(normalizedOutcomeMapping);
+  const outcomeSummaryText = outcomeLines.join('\n');
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -197,7 +208,9 @@ export default function SticAiBot({
         currentView,
         selectedProgramId,
         pageTitle,
-        pageSnapshot
+        pageSnapshot,
+        outcomeMapping: normalizedOutcomeMapping,
+        outcomeMappingSummary: outcomeSummaryText
       });
 
       const assistantReply = res?.data?.content || 'I could not generate a response right now.';
@@ -365,32 +378,48 @@ export default function SticAiBot({
             )}
           </div>
 
-          {/* Input Bar */}
+          {/* Input Bar + Live Outcome Mapping Context */}
           <form
-            className="stic-ai-chat-footer"
+            className="stic-ai-chat-footer stic-ai-chat-footer-col"
             onSubmit={(e) => {
               e.preventDefault();
               handleSend();
             }}
           >
-            <textarea
-              ref={inputRef}
-              rows={1}
-              className="stic-ai-input"
-              placeholder={`Ask STIC - AI about ${pageTitle} or anything...`}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              disabled={sending}
-            />
-            <button
-              type="submit"
-              className="stic-ai-send-btn"
-              disabled={!input.trim() || sending}
-              title="Send message"
-            >
-              <Send size={16} />
-            </button>
+            {!isLoginPage && outcomeSelectedCount > 0 && (
+              <div className="stic-ai-outcome-live-strip" data-testid="chatbot-outcome-summary">
+                <div className="stic-ai-outcome-live-head">
+                  <span>Outcome Mapping Context (Auto-Synced)</span>
+                  <span className="stic-ai-outcome-badge">{outcomeSelectedCount} selected</span>
+                </div>
+                <div className="stic-ai-outcome-live-lines">
+                  {outcomeLines.map((line) => (
+                    <div key={line} className="stic-ai-outcome-line">{line}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="stic-ai-input-row">
+              <textarea
+                ref={inputRef}
+                rows={1}
+                className="stic-ai-input"
+                placeholder={`Ask STIC - AI about ${pageTitle} or anything...`}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                disabled={sending}
+              />
+              <button
+                type="submit"
+                className="stic-ai-send-btn"
+                disabled={!input.trim() || sending}
+                title="Send message"
+              >
+                <Send size={16} />
+              </button>
+            </div>
           </form>
         </section>
       )}

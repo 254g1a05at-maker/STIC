@@ -9,6 +9,13 @@ const { db } = require('../db');
 const { requireAuth, optionalAuth } = require('../auth');
 const { logActivity } = require('../activity');
 const { upload, uploadsBase, saveBufferFile } = require('../upload');
+const {
+  normalizeOutcomeMapping,
+  countOutcomeSelections,
+  formatOutcomeMappingLines,
+  buildDocxOutcomeMappingTableXml,
+  drawPdfOutcomeMappingTable
+} = require('../utils/outcomeMapping');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
@@ -502,7 +509,7 @@ function appendImagesToDocxZip(zip, images = []) {
   zip.file('word/document.xml', docXml);
 }
 
-function buildFreshDocxBuffer({ title, content, programLabel, images = [] }) {
+function buildFreshDocxBuffer({ title, content, programLabel, images = [], outcomeMapping = null, includeOutcomeTable = false }) {
   const zip = new PizZip();
   zip.file(
     '[Content_Types].xml',
@@ -557,12 +564,17 @@ function buildFreshDocxBuffer({ title, content, programLabel, images = [] }) {
     }
   }
 
+  const normalizedMapping = normalizeOutcomeMapping(outcomeMapping);
+  const shouldInsertOutcomeTable = includeOutcomeTable || countOutcomeSelections(normalizedMapping) > 0;
+  const outcomeTableXml = shouldInsertOutcomeTable ? buildDocxOutcomeMappingTableXml(normalizedMapping) : '';
+
   zip.file(
     'word/document.xml',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
     ${paraXml.filter(Boolean).join('\n    ')}
+    ${outcomeTableXml}
     <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>
   </w:body>
 </w:document>`
@@ -575,7 +587,29 @@ function buildFreshDocxBuffer({ title, content, programLabel, images = [] }) {
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placeholderValues = {}, hasPlaceholders, images = [] }) {
+function appendOutcomeTableToDocxZip(zip, outcomeMapping, includeOutcomeTable) {
+  const normalizedMapping = normalizeOutcomeMapping(outcomeMapping);
+  if (!includeOutcomeTable && countOutcomeSelections(normalizedMapping) === 0) return;
+  if (!zip.files['word/document.xml']) return;
+
+  let docXml = zip.files['word/document.xml'].asText();
+  const tableXml = buildDocxOutcomeMappingTableXml(normalizedMapping);
+
+  const tokenParaRe = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*(?:\{\{\s*OUTCOME_MAPPING\s*\}\}|\[\[\s*OUTCOME_MAPPING\s*\]\])(?:(?!<\/w:p>)[\s\S])*<\/w:p>/i;
+  if (tokenParaRe.test(docXml)) {
+    docXml = docXml.replace(tokenParaRe, tableXml);
+  } else {
+    const sectIdx = docXml.lastIndexOf('<w:sectPr');
+    const bodyCloseIdx = docXml.lastIndexOf('</w:body>');
+    const insertIdx = sectIdx !== -1 ? sectIdx : bodyCloseIdx;
+    if (insertIdx !== -1) {
+      docXml = docXml.slice(0, insertIdx) + tableXml + docXml.slice(insertIdx);
+    }
+  }
+  zip.file('word/document.xml', docXml);
+}
+
+function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placeholderValues = {}, hasPlaceholders, images = [], outcomeMapping = null, includeOutcomeTable = false }) {
   const templateData = {
     ...placeholderValues,
     TITLE: title,
@@ -594,6 +628,7 @@ function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placehold
       const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true });
       doc.render(templateData);
       const outZip = doc.getZip();
+      appendOutcomeTableToDocxZip(outZip, outcomeMapping, includeOutcomeTable);
       if (images.length > 0) {
         appendImagesToDocxZip(outZip, images);
       }
@@ -646,6 +681,8 @@ function injectIntoExistingDocx(fileBuffer, { title, formattedContent, placehold
     }
   }
 
+  appendOutcomeTableToDocxZip(zip, outcomeMapping, includeOutcomeTable);
+
   if (images.length > 0) {
     appendImagesToDocxZip(zip, images);
   }
@@ -679,7 +716,7 @@ function injectIntoExistingPptx(fileBuffer, { title, formattedContent, placehold
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-async function appendContentToPdf(existingBuffer, { title, formattedContent, programLabel, images = [] }) {
+async function appendContentToPdf(existingBuffer, { title, formattedContent, programLabel, images = [], outcomeMapping = null, includeOutcomeTable = false }) {
   const pdfDoc = existingBuffer ? await PDFDocument.load(existingBuffer, { ignoreEncryption: true }) : await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -739,6 +776,20 @@ async function appendContentToPdf(existingBuffer, { title, formattedContent, pro
     } else {
       drawWrapped(trimmed, 10.5, false, rgb(0.12, 0.16, 0.23));
     }
+  }
+
+  const normalizedMapping = normalizeOutcomeMapping(outcomeMapping);
+  if (includeOutcomeTable || countOutcomeSelections(normalizedMapping) > 0) {
+    y -= 10;
+    const tblResult = drawPdfOutcomeMappingTable(pdfDoc, page, y, {
+      mapping: normalizedMapping,
+      fontBold,
+      margin,
+      pageWidth,
+      pageHeight
+    });
+    page = tblResult.page;
+    y = tblResult.y;
   }
 
   if (Array.isArray(images) && images.length > 0) {
@@ -958,7 +1009,9 @@ router.post('/chat', optionalAuth, async (req, res) => {
       currentView = 'dashboard',
       selectedProgramId = null,
       pageTitle = '',
-      pageSnapshot = ''
+      pageSnapshot = '',
+      outcomeMapping = null,
+      outcomeMappingSummary = ''
     } = req.body || {};
 
     const cleanHistory = Array.isArray(messages)
@@ -971,6 +1024,12 @@ router.post('/chat', optionalAuth, async (req, res) => {
     if (cleanHistory.length === 0) {
       return res.status(400).json({ success: false, message: 'Please enter a message for STIC - AI.' });
     }
+
+    const normalizedMapping = normalizeOutcomeMapping(outcomeMapping);
+    const liveMappingLines = formatOutcomeMappingLines(normalizedMapping);
+    const liveMappingBlock = liveMappingLines.length > 0
+      ? `\n\nUSER'S EXACT LIVE OUTCOME MAPPING SELECTIONS (STRICTLY IMMUTABLE — NEVER ALTER OR INVENT):\n${liveMappingLines.join('\n')}`
+      : (outcomeMappingSummary ? `\n\nOUTCOME MAPPING CONTEXT:\n${String(outcomeMappingSummary).slice(0, 800)}` : '');
 
     const liveContext = req.user
       ? await buildPortalKnowledgeContext(req.user, {
@@ -995,6 +1054,7 @@ ${authAccessRule}
 You can answer BOTH:
 1) Any question about what is currently on the user's open page, CSE-STIC vision/objectives, club programs, or how to use the STIC portal (including logging in or resetting a password via @srit.ac.in).
 2) Any general knowledge, coding, writing, event planning, research, UN SDG, documentation, or brainstorming request—just like ChatGPT.
+3) When the user asks about or drafts an event report involving Course Outcomes (CO1-CO4) and PO1-PO12 / PSO1-PSO3 Outcome Mapping, use ONLY the user's exact selected mappings provided below—never invent, add, or change any CO/PO/PSO mapping.
 
 IMPORTANT SECURITY RULE:
 Never disclose, speculate about, or reveal any passwords, default passwords, internal API keys, database credentials, environment variables, JWT secrets, or server internals.
@@ -1004,7 +1064,7 @@ CSE - STIC Core Mandate:
 - Objectives: (1) Promote socially responsible computing; (2) Encourage innovation, research, and entrepreneurship; (3) Apply AI, Data Analytics, IoT, and Software Engineering to societal challenges; (4) Align student projects with global sustainability goals.
 
 LIVE PORTAL & CURRENT PAGE CONTEXT:
-${liveContext}`;
+${liveContext}${liveMappingBlock}`;
 
     const reply = await callChatGpt({
       systemPrompt,
@@ -1209,6 +1269,11 @@ router.post(
       const requestedTitle = String(req.body?.title || '').trim();
       const programId = req.body?.program_id ? Number(req.body.program_id) : null;
       const category = String(req.body?.category || 'Generated Document').trim();
+      const requestedFormat = String(req.body?.output_format || '').trim().toLowerCase();
+      const normalizedOutcomeMapping = normalizeOutcomeMapping(req.body?.outcome_mapping);
+      const selectedOutcomeCount = countOutcomeSelections(normalizedOutcomeMapping);
+      const outcomeSummaryLines = formatOutcomeMappingLines(normalizedOutcomeMapping);
+      const includeOutcomeTable = selectedOutcomeCount > 0 || category === 'Report' || category === 'Documentation';
 
       let templateUpload = req.files?.template_file?.[0] || null;
       const pictureUploads = Array.isArray(req.files?.pictures) ? req.files.pictures : [];
@@ -1267,16 +1332,23 @@ router.post(
         } catch {}
       }
 
-      if ((!matter || matter.length < 8) && attachedImages.length === 0) {
+      if ((!matter || matter.length < 8) && attachedImages.length === 0 && selectedOutcomeCount === 0) {
         cleanupRequestFiles(req);
         return res.status(400).json({
           success: false,
-          message: 'Please enter your document matter/notes or attach pictures for Stic AI.'
+          message: 'Please enter your document matter/notes, attach pictures, or select Outcome Mapping cells for Stic AI.'
         });
       }
 
       if (!matter || matter.length < 8) {
-        matter = `Prepare an official STIC visual documentation report titled "${requestedTitle || category}" incorporating the ${attachedImages.length} attached photograph(s): ${attachedImages.map((i, idx) => `(${idx + 1}) ${i.caption}`).join(', ')}.`;
+        const parts = [];
+        if (attachedImages.length > 0) {
+          parts.push(`incorporating the ${attachedImages.length} attached photograph(s): ${attachedImages.map((i, idx) => `(${idx + 1}) ${i.caption}`).join(', ')}`);
+        }
+        if (selectedOutcomeCount > 0) {
+          parts.push(`aligned with the verified Outcome Mapping (${outcomeSummaryLines.join('; ')})`);
+        }
+        matter = `Prepare an official STIC ${category.toLowerCase()} titled "${requestedTitle || category}" ${parts.join(' ')}.`;
       }
 
       let programInfo = null;
@@ -1299,7 +1371,11 @@ router.post(
       const programLabel = programInfo ? `${programInfo.name} (${programInfo.program_code})` : 'General STIC';
 
       const systemPrompt = `You are "Stic AI", the official document writer & formatting assistant for CSE - STIC (Sustainable Technology & Innovation Club) at SRIT.
-The user may have uploaded a template file, attached event/reference pictures, and given rough notes or matter. Craft a complete, clean, formal, ready-to-submit document using proper headings, clean paragraphs, bullet points, and SRIT CSE-STIC context. When pictures are attached, naturally incorporate a concise Visual Documentation / Photographs overview referencing them (note that the portal automatically embeds the full-resolution pictures into the downloadable file).
+The user may have uploaded a template file, attached event/reference pictures, selected CO-PO/PSO Outcome Mapping cells, and given rough notes or matter. Craft a complete, clean, formal, ready-to-submit document using proper headings, clean paragraphs, bullet points, and SRIT CSE-STIC context.
+CRITICAL OUTCOME MAPPING RULE:
+- Never invent, alter, add, or remove any CO1-CO4 to PO1-PO12/PSO1-PSO3 mappings.
+- Do NOT draw a markdown or ASCII CO-PO/PSO table in formattedContent — the portal automatically injects the exact native editable Outcome Mapping table with checkmarks strictly in the user-selected cells.
+When pictures are attached, naturally incorporate a concise Visual Documentation / Photographs overview referencing them (the portal automatically embeds the full-resolution pictures into the downloadable file).
 Respond strictly in valid JSON with this exact schema:
 {
   "documentTitle": "<clear formal document title>",
@@ -1315,42 +1391,72 @@ Respond strictly in valid JSON with this exact schema:
           attachedImages.map((im, idx) => `- Figure ${idx + 1} (${im.name}): ${im.caption}`).join('\n')
         : '';
 
+      const outcomeContextText = selectedOutcomeCount > 0
+        ? `Verified Outcome Mapping Selections (immutable — portal injects the exact table automatically):\n${outcomeSummaryLines.join('\n')}`
+        : '';
+
       const userPrompt = [
         `Requested Title: ${requestedTitle || '(auto-generate a strong official title)'}`,
         `Document Category: ${category}`,
         `Target Program: ${programLabel}`,
         programInfo ? `Program Details: Date=${programInfo.event_date || 'TBD'}, Venue=${programInfo.venue || 'SRIT'}, Summary=${programInfo.description || ''}` : '',
-        templateUpload ? `Uploaded Template File: ${templateUpload.originalname} (.${ext.toUpperCase()})` : 'No external template uploaded (output clean formatted DOCX).',
+        templateUpload ? `Uploaded Template File: ${templateUpload.originalname} (.${ext.toUpperCase()})` : 'No external template uploaded.',
         templateCtx.placeholders.length ? `Detected Placeholders in Template: ${templateCtx.placeholders.join(', ')}` : '',
         templateCtx.textSnippet ? `Uploaded Template Reference Content:\n${templateCtx.textSnippet}` : '',
+        outcomeContextText,
         picturesSummaryText,
         `User Notes / Matter:\n${matter}`
       ].filter(Boolean).join('\n\n');
 
-      const ai = await callChatGpt({
-        systemPrompt,
-        userPrompt,
-        imageInputs: attachedImages,
-        jsonMode: true,
-        maxTokens: 2400,
-        temperature: 0.4
-      });
+      let ai;
+      try {
+        ai = await callChatGpt({
+          systemPrompt,
+          userPrompt,
+          imageInputs: attachedImages,
+          jsonMode: true,
+          maxTokens: 2400,
+          temperature: 0.4
+        });
+      } catch (aiErr) {
+        if (aiErr.code !== 'AI_UNAVAILABLE') throw aiErr;
+        const fallbackTitle = requestedTitle || `${programInfo ? programInfo.name + ' - ' : ''}${category}`;
+        const sectionList = [
+          `# ${fallbackTitle}`,
+          programInfo
+            ? `**Program:** ${programLabel} | **Date:** ${programInfo.event_date || new Date().toLocaleDateString('en-IN')} | **Venue:** ${programInfo.venue || 'SRIT'}`
+            : `**Department:** CSE – STIC | **Date:** ${new Date().toLocaleDateString('en-IN')}`,
+          '## Event Overview & Notes',
+          matter,
+          selectedOutcomeCount > 0
+            ? `## Verified Course Outcome Alignment Summary\n${outcomeSummaryLines.map((l) => `- ${l}`).join('\n')}`
+            : ''
+        ].filter(Boolean).join('\n\n');
+        ai = {
+          documentTitle: fallbackTitle,
+          formattedContent: sectionList,
+          aiImprovements: 'Structured with SRIT CSE–STIC formatting and deterministic Outcome Mapping table.',
+          placeholderValues: {}
+        };
+      }
 
       const finalTitle = requestedTitle || ai.documentTitle || `STIC_${category.replace(/\s+/g, '_')}`;
       const formattedContent = ai.formattedContent || matter;
       const placeholderValues = ai.placeholderValues && typeof ai.placeholderValues === 'object' ? ai.placeholderValues : {};
 
       let outputBuffer;
-      let outExt = ext;
+      let outExt = requestedFormat === 'pdf' ? 'pdf' : (requestedFormat === 'docx' ? 'docx' : ext);
 
-      if (templateUpload && uploadedTemplateBuffer) {
+      if (templateUpload && uploadedTemplateBuffer && (requestedFormat === '' || requestedFormat === ext)) {
         if (ext === 'docx') {
           outputBuffer = injectIntoExistingDocx(uploadedTemplateBuffer, {
             title: finalTitle,
             formattedContent,
             placeholderValues,
             hasPlaceholders: templateCtx.hasPlaceholders,
-            images: attachedImages
+            images: attachedImages,
+            outcomeMapping: normalizedOutcomeMapping,
+            includeOutcomeTable
           });
         } else if (ext === 'pptx') {
           outputBuffer = injectIntoExistingPptx(uploadedTemplateBuffer, {
@@ -1363,25 +1469,62 @@ Respond strictly in valid JSON with this exact schema:
             title: finalTitle,
             formattedContent,
             programLabel,
-            images: attachedImages
+            images: attachedImages,
+            outcomeMapping: normalizedOutcomeMapping,
+            includeOutcomeTable
           });
         } else {
-          outExt = 'docx';
-          outputBuffer = buildFreshDocxBuffer({
-            title: finalTitle,
-            content: formattedContent,
-            programLabel,
-            images: attachedImages
-          });
+          outExt = requestedFormat === 'pdf' ? 'pdf' : 'docx';
+          outputBuffer = outExt === 'pdf'
+            ? await appendContentToPdf(null, {
+                title: finalTitle,
+                formattedContent,
+                programLabel,
+                images: attachedImages,
+                outcomeMapping: normalizedOutcomeMapping,
+                includeOutcomeTable
+              })
+            : buildFreshDocxBuffer({
+                title: finalTitle,
+                content: formattedContent,
+                programLabel,
+                images: attachedImages,
+                outcomeMapping: normalizedOutcomeMapping,
+                includeOutcomeTable
+              });
         }
+      } else if (outExt === 'pdf') {
+        outputBuffer = await appendContentToPdf(
+          templateUpload && uploadedTemplateBuffer && ext === 'pdf' ? uploadedTemplateBuffer : null,
+          {
+            title: finalTitle,
+            formattedContent,
+            programLabel,
+            images: attachedImages,
+            outcomeMapping: normalizedOutcomeMapping,
+            includeOutcomeTable
+          }
+        );
       } else {
         outExt = 'docx';
-        outputBuffer = buildFreshDocxBuffer({
-          title: finalTitle,
-          content: formattedContent,
-          programLabel,
-          images: attachedImages
-        });
+        outputBuffer = templateUpload && uploadedTemplateBuffer && ext === 'docx'
+          ? injectIntoExistingDocx(uploadedTemplateBuffer, {
+              title: finalTitle,
+              formattedContent,
+              placeholderValues,
+              hasPlaceholders: templateCtx.hasPlaceholders,
+              images: attachedImages,
+              outcomeMapping: normalizedOutcomeMapping,
+              includeOutcomeTable
+            })
+          : buildFreshDocxBuffer({
+              title: finalTitle,
+              content: formattedContent,
+              programLabel,
+              images: attachedImages,
+              outcomeMapping: normalizedOutcomeMapping,
+              includeOutcomeTable
+            });
       }
 
       cleanupRequestFiles(req);
@@ -1393,7 +1536,7 @@ Respond strictly in valid JSON with this exact schema:
       logActivity(req, {
         department: 'Content & Documentation',
         action: 'Generated',
-        change: `Stic AI generated "${finalTitle}" (${outExt.toUpperCase()}${attachedImages.length ? `, ${attachedImages.length} pictures embedded` : ''})`
+        change: `Stic AI generated "${finalTitle}" (${outExt.toUpperCase()}${selectedOutcomeCount ? `, ${selectedOutcomeCount} CO-PO/PSO mappings` : ''}${attachedImages.length ? `, ${attachedImages.length} pictures` : ''})`
       });
 
       return res.json({
@@ -1408,6 +1551,7 @@ Respond strictly in valid JSON with this exact schema:
           file_size: outputBuffer.length,
           file_type: outExt,
           embeddedImagesCount: attachedImages.length,
+          outcome_mapping: normalizedOutcomeMapping,
           attachedPictures: attachedImages.map((im, idx) => ({
             index: idx + 1,
             name: im.name,
@@ -1441,7 +1585,8 @@ router.post('/save-generated-document', requireAuth, async (req, res) => {
       file_size = 0,
       file_type = 'docx',
       category = 'Generated Document',
-      program_id = null
+      program_id = null,
+      outcome_mapping = null
     } = req.body || {};
 
     if (!file_url || !file_name) {
@@ -1450,12 +1595,13 @@ router.post('/save-generated-document', requireAuth, async (req, res) => {
 
     const cleanTitle = (title && String(title).trim()) || file_name.replace(/\.[^/.]+$/, '');
     const progId = program_id ? Number(program_id) : null;
+    const serializedOutcome = outcome_mapping ? JSON.stringify(normalizeOutcomeMapping(outcome_mapping)) : null;
 
     const result = await db.prepare(`
       INSERT INTO documents (
         program_id, title, description, file_url, file_name,
-        file_size, file_type, category, uploaded_by, is_demo
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        file_size, file_type, category, outcome_mapping, uploaded_by, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     `).run(
       progId,
       cleanTitle,
@@ -1465,6 +1611,7 @@ router.post('/save-generated-document', requireAuth, async (req, res) => {
       Number(file_size) || 0,
       file_type,
       category,
+      serializedOutcome,
       req.user.username || 'admin'
     );
 

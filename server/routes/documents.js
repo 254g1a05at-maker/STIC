@@ -6,6 +6,7 @@ const { db } = require('../db');
 const { requireAuth } = require('../auth');
 const { logActivity, logAudit } = require('../activity');
 const { upload, uploadsBase, saveUploadedFile, saveBufferFile, removeStoredFile } = require('../upload');
+const { normalizeOutcomeMapping } = require('../utils/outcomeMapping');
 
 const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
@@ -601,6 +602,191 @@ router.delete('/templates/:id', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[TEMPLATE DELETE ERROR]', err);
     return res.status(500).json({ success: false, message: 'Failed to delete template.' });
+  }
+});
+
+function parseDraftRow(row) {
+  if (!row) return null;
+  let parsedResult = null;
+  if (row.generated_result) {
+    try {
+      parsedResult = typeof row.generated_result === 'string' ? JSON.parse(row.generated_result) : row.generated_result;
+    } catch {
+      parsedResult = null;
+    }
+  }
+  return {
+    ...row,
+    outcome_mapping: normalizeOutcomeMapping(row.outcome_mapping),
+    generated_result: parsedResult
+  };
+}
+
+// ============================================================
+// DOCUMENT DRAFTS (PERSIST REPORT STATE + OUTCOME MAPPING)
+// ============================================================
+router.get('/drafts', requireAuth, async (req, res) => {
+  try {
+    const { program_id } = req.query;
+    let query = `
+      SELECT dd.*, p.name as program_name, p.program_code
+      FROM document_drafts dd
+      LEFT JOIN programs p ON dd.program_id = p.id
+    `;
+    const params = [];
+    if (program_id && program_id !== '__general__') {
+      query += ' WHERE dd.program_id = ?';
+      params.push(Number(program_id));
+    }
+    query += ' ORDER BY dd.updated_at DESC, dd.id DESC';
+    const rows = await db.prepare(query).all(...params);
+    return res.json({ success: true, count: rows.length, data: rows.map(parseDraftRow) });
+  } catch (err) {
+    console.error('[DOCUMENT DRAFTS GET ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to load document drafts.' });
+  }
+});
+
+router.post('/drafts', requireAuth, async (req, res) => {
+  try {
+    const {
+      program_id = null,
+      title = '',
+      category = 'Report',
+      output_format = 'docx',
+      matter = '',
+      outcome_mapping = null,
+      generated_result = null
+    } = req.body || {};
+
+    const cleanProgId = program_id && program_id !== '__general__' ? Number(program_id) : null;
+    const cleanMapping = normalizeOutcomeMapping(outcome_mapping);
+    const cleanFormat = String(output_format || 'docx').toLowerCase() === 'pdf' ? 'pdf' : 'docx';
+    const cleanTitle = String(title || '').trim() || 'Untitled Event Report';
+    const userLabel = req.user?.username || 'admin';
+
+    const result = await db.prepare(`
+      INSERT INTO document_drafts (
+        program_id, title, category, output_format, matter,
+        outcome_mapping, generated_result, created_by, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      cleanProgId,
+      cleanTitle,
+      String(category || 'Report').trim(),
+      cleanFormat,
+      String(matter || ''),
+      JSON.stringify(cleanMapping),
+      generated_result ? JSON.stringify(generated_result) : null,
+      userLabel,
+      userLabel
+    );
+
+    const created = await db.prepare(`
+      SELECT dd.*, p.name as program_name, p.program_code
+      FROM document_drafts dd
+      LEFT JOIN programs p ON dd.program_id = p.id
+      WHERE dd.id = ?
+    `).get(result.lastInsertRowid);
+
+    logActivity(req, {
+      department: 'Content & Documentation',
+      action: 'Created',
+      change: `Saved document draft "${cleanTitle}"`,
+      new_value: { id: result.lastInsertRowid, title: cleanTitle, program_id: cleanProgId }
+    });
+
+    return res.status(201).json({ success: true, message: 'Document draft saved.', data: parseDraftRow(created) });
+  } catch (err) {
+    console.error('[DOCUMENT DRAFT CREATE ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to save document draft.' });
+  }
+});
+
+router.put('/drafts/:id', requireAuth, async (req, res) => {
+  try {
+    const draftId = Number(req.params.id);
+    const existing = await db.prepare('SELECT * FROM document_drafts WHERE id = ?').get(draftId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Draft not found.' });
+    }
+
+    const {
+      program_id,
+      title,
+      category,
+      output_format,
+      matter,
+      outcome_mapping,
+      generated_result
+    } = req.body || {};
+
+    const cleanProgId = program_id !== undefined
+      ? (program_id && program_id !== '__general__' ? Number(program_id) : null)
+      : existing.program_id;
+    const cleanMapping = outcome_mapping !== undefined
+      ? normalizeOutcomeMapping(outcome_mapping)
+      : normalizeOutcomeMapping(existing.outcome_mapping);
+    const cleanFormat = output_format !== undefined
+      ? (String(output_format).toLowerCase() === 'pdf' ? 'pdf' : 'docx')
+      : (existing.output_format || 'docx');
+    const cleanTitle = title !== undefined ? (String(title).trim() || existing.title || 'Untitled Event Report') : existing.title;
+    const cleanMatter = matter !== undefined ? String(matter) : (existing.matter || '');
+    const cleanCategory = category !== undefined ? String(category || 'Report').trim() : (existing.category || 'Report');
+    const serializedResult = generated_result !== undefined
+      ? (generated_result ? JSON.stringify(generated_result) : null)
+      : existing.generated_result;
+
+    await db.prepare(`
+      UPDATE document_drafts SET
+        program_id = ?,
+        title = ?,
+        category = ?,
+        output_format = ?,
+        matter = ?,
+        outcome_mapping = ?,
+        generated_result = ?,
+        updated_by = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(
+      cleanProgId,
+      cleanTitle,
+      cleanCategory,
+      cleanFormat,
+      cleanMatter,
+      JSON.stringify(cleanMapping),
+      serializedResult,
+      req.user?.username || 'admin',
+      draftId
+    );
+
+    const updated = await db.prepare(`
+      SELECT dd.*, p.name as program_name, p.program_code
+      FROM document_drafts dd
+      LEFT JOIN programs p ON dd.program_id = p.id
+      WHERE dd.id = ?
+    `).get(draftId);
+
+    return res.json({ success: true, message: 'Document draft updated.', data: parseDraftRow(updated) });
+  } catch (err) {
+    console.error('[DOCUMENT DRAFT UPDATE ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to update document draft.' });
+  }
+});
+
+router.delete('/drafts/:id', requireAuth, async (req, res) => {
+  try {
+    const draftId = Number(req.params.id);
+    const existing = await db.prepare('SELECT * FROM document_drafts WHERE id = ?').get(draftId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Draft not found.' });
+    }
+    await db.prepare('DELETE FROM document_drafts WHERE id = ?').run(draftId);
+    return res.json({ success: true, message: 'Document draft deleted.' });
+  } catch (err) {
+    console.error('[DOCUMENT DRAFT DELETE ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete document draft.' });
   }
 });
 

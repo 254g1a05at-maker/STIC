@@ -16,11 +16,27 @@ import {
   Bot,
   ExternalLink,
   FolderOpen,
-  ImagePlus
+  ImagePlus,
+  Save,
+  FilePlus2
 } from 'lucide-react';
 import { api } from '../api';
+import OutcomeMappingTable from '../components/OutcomeMappingTable';
+import {
+  createEmptyOutcomeMapping,
+  normalizeOutcomeMapping,
+  countSelectedMappings,
+  formatOutcomeMappingLines
+} from '../utils/outcomeMapping';
 
-export default function DocumentsView({ showToast, allPrograms = [], openAddTrigger, onCloseAddTrigger }) {
+export default function DocumentsView({
+  showToast,
+  allPrograms = [],
+  openAddTrigger,
+  onCloseAddTrigger,
+  outcomeMapping: propOutcomeMapping,
+  onOutcomeMappingChange
+}) {
   // Live Programs list synced directly with Programs & Events
   const [programsList, setProgramsList] = useState(allPrograms);
 
@@ -52,7 +68,25 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
   const [aiProgramId, setAiProgramId] = useState('');
   const [aiTitle, setAiTitle] = useState('');
   const [aiCategory, setAiCategory] = useState('Report');
+  const [outputFormat, setOutputFormat] = useState('docx');
   const [pastedMatter, setPastedMatter] = useState('');
+  const [localOutcomeMapping, setLocalOutcomeMapping] = useState(() => createEmptyOutcomeMapping());
+  const outcomeMapping = propOutcomeMapping ? normalizeOutcomeMapping(propOutcomeMapping) : localOutcomeMapping;
+  const setOutcomeMapping = (next) => {
+    const clean = normalizeOutcomeMapping(next);
+    if (typeof onOutcomeMappingChange === 'function') {
+      onOutcomeMappingChange(clean);
+    } else {
+      setLocalOutcomeMapping(clean);
+    }
+  };
+  const outcomeSelectedCount = countSelectedMappings(outcomeMapping);
+  const outcomeSummaryLines = formatOutcomeMappingLines(outcomeMapping);
+
+  const [draftsList, setDraftsList] = useState([]);
+  const [activeDraftId, setActiveDraftId] = useState(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+
   const [generating, setGenerating] = useState(false);
   const [generatedResult, setGeneratedResult] = useState(null);
   const [savingToDocs, setSavingToDocs] = useState(false);
@@ -79,6 +113,19 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
   useEffect(() => {
     fetchProgramDocuments();
   }, [selectedProgramFilter]);
+
+  const fetchDrafts = async () => {
+    try {
+      const res = await api.getDocumentDrafts();
+      setDraftsList(res?.data || []);
+    } catch {
+      setDraftsList([]);
+    }
+  };
+
+  useEffect(() => {
+    fetchDrafts();
+  }, []);
 
   useEffect(() => {
     if (openAddTrigger) {
@@ -235,9 +282,84 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
     }
   };
 
+  const handleNewDocument = () => {
+    pictureItems.forEach((p) => {
+      if (p.isObjectUrl && p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+    });
+    setActiveDraftId(null);
+    setTemplateFile(null);
+    setPictureItems([]);
+    setAiProgramId('');
+    setAiTitle('');
+    setAiCategory('Report');
+    setOutputFormat('docx');
+    setPastedMatter('');
+    setGeneratedResult(null);
+    setSavedToDocsDone(false);
+    setOutcomeMapping(createEmptyOutcomeMapping());
+    showToast('info', 'New Document Started', 'Cleared draft notes and reset Outcome Mapping.');
+  };
+
+  const handleSelectDraft = (draft) => {
+    if (!draft) return;
+    setActiveDraftId(draft.id);
+    setAiProgramId(draft.program_id ? String(draft.program_id) : '');
+    setAiTitle(draft.title || '');
+    setAiCategory(draft.category || 'Report');
+    setOutputFormat(draft.output_format === 'pdf' ? 'pdf' : 'docx');
+    setPastedMatter(draft.matter || '');
+    setOutcomeMapping(normalizeOutcomeMapping(draft.outcome_mapping));
+    setGeneratedResult(draft.generated_result || null);
+    setSavedToDocsDone(false);
+    showToast('success', 'Draft Loaded', `Restored "${draft.title || 'Draft'}" and its Outcome Mapping.`);
+  };
+
+  const handleSaveDraft = async () => {
+    const payload = {
+      program_id: aiProgramId && aiProgramId !== '__general__' ? Number(aiProgramId) : null,
+      title: aiTitle.trim() || 'Untitled Event Report',
+      category: aiCategory || 'Report',
+      output_format: outputFormat || 'docx',
+      matter: pastedMatter,
+      outcome_mapping: outcomeMapping,
+      generated_result: generatedResult
+    };
+    try {
+      setSavingDraft(true);
+      if (activeDraftId) {
+        const res = await api.updateDocumentDraft(activeDraftId, payload);
+        await fetchDrafts();
+        if (res?.data?.id) setActiveDraftId(res.data.id);
+        showToast('success', 'Draft Updated', 'Saved notes & Outcome Mapping to database.');
+      } else {
+        const res = await api.createDocumentDraft(payload);
+        await fetchDrafts();
+        if (res?.data?.id) setActiveDraftId(res.data.id);
+        showToast('success', 'Draft Saved', 'Event report draft & Outcome Mapping saved.');
+      }
+    } catch (err) {
+      showToast('error', 'Draft Save Failed', err.message);
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDeleteDraft = async (draftId) => {
+    try {
+      await api.deleteDocumentDraft(draftId);
+      if (Number(activeDraftId) === Number(draftId)) {
+        setActiveDraftId(null);
+      }
+      await fetchDrafts();
+      showToast('info', 'Draft Deleted', 'Removed saved report draft.');
+    } catch (err) {
+      showToast('error', 'Delete Failed', err.message);
+    }
+  };
+
   const handleGenerateWithSticAi = async () => {
-    if ((!pastedMatter.trim() || pastedMatter.trim().length < 8) && pictureItems.length === 0) {
-      showToast('error', 'Matter or Pictures Required', 'Please enter your document notes/matter or attach pictures for Stic AI.');
+    if ((!pastedMatter.trim() || pastedMatter.trim().length < 8) && pictureItems.length === 0 && outcomeSelectedCount === 0) {
+      showToast('error', 'Matter, Outcome Mapping, or Pictures Required', 'Please enter notes/matter, select Outcome Mapping cells, or attach pictures for Stic AI.');
       return;
     }
 
@@ -249,6 +371,8 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
       if (aiProgramId && aiProgramId !== '__general__') fd.append('program_id', aiProgramId);
       if (aiTitle.trim()) fd.append('title', aiTitle.trim());
       fd.append('category', aiCategory || 'Report');
+      fd.append('output_format', outputFormat || 'docx');
+      fd.append('outcome_mapping', JSON.stringify(outcomeMapping));
       if (pastedMatter.trim()) fd.append('matter', pastedMatter.trim());
 
       const localFiles = pictureItems.filter((p) => p.file);
@@ -273,8 +397,27 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
       }));
 
       const res = await api.generateDocumentWithSticAi(fd);
-      setGeneratedResult({ ...res.data, attachedSnapshots });
-      showToast('success', 'Generated by Stic AI!', 'Your document is ready to preview, download, or upload to Program Documents.');
+      const nextResult = {
+        ...res.data,
+        outcome_mapping: normalizeOutcomeMapping(res?.data?.outcome_mapping || outcomeMapping),
+        attachedSnapshots
+      };
+      setGeneratedResult(nextResult);
+
+      // Automatically sync latest generation & Outcome Mapping back into active draft if open
+      if (activeDraftId) {
+        api.updateDocumentDraft(activeDraftId, {
+          program_id: aiProgramId && aiProgramId !== '__general__' ? Number(aiProgramId) : null,
+          title: aiTitle.trim() || nextResult.title,
+          category: aiCategory || 'Report',
+          output_format: outputFormat || 'docx',
+          matter: pastedMatter,
+          outcome_mapping: nextResult.outcome_mapping,
+          generated_result: nextResult
+        }).then(fetchDrafts).catch(() => {});
+      }
+
+      showToast('success', 'Generated by Stic AI!', 'Your document & Outcome Mapping table are ready to preview or download.');
     } catch (err) {
       showToast('error', 'Stic AI Error', err.message);
     } finally {
@@ -299,7 +442,8 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
         file_size: generatedResult.file_size,
         file_type: generatedResult.file_type,
         category: aiCategory || 'Generated Document',
-        program_id: aiProgramId === '__general__' ? null : Number(aiProgramId)
+        program_id: aiProgramId === '__general__' ? null : Number(aiProgramId),
+        outcome_mapping: generatedResult.outcome_mapping || outcomeMapping
       });
       setSavedToDocsDone(true);
       showToast('success', 'Uploaded to Program Documents!', 'Saved and synced with your Program Documents archive.');
@@ -481,20 +625,80 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
         <div className="template-generator-grid">
           {/* LEFT: Template Upload + Matter Input */}
           <div className="template-editor-card no-print" style={{ border: '1px solid var(--border-subtle)' }}>
-            <div style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', marginBottom: '16px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
               <div>
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Bot size={18} color="#ea580c" />
                   <span>Stic AI · Template &amp; Document Writer</span>
                 </h3>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
-                  Upload a template (optional), enter your matter or notes, and let Stic AI draft &amp; build your file.
+                  Upload a template (optional), click CO–PO/PSO Outcome Mapping cells, enter matter, and build DOCX or PDF reports.
                 </p>
               </div>
-              <span className="badge" style={{ background: 'rgba(234, 88, 12, 0.12)', color: '#ea580c', border: '1px solid rgba(234, 88, 12, 0.28)', fontSize: '0.7rem', fontWeight: 600 }}>
-                AI Assisted
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleNewDocument}
+                  title="Reset editor & Outcome Mapping for a new event report"
+                >
+                  <FilePlus2 size={14} />
+                  <span>New Document</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={savingDraft}
+                  onClick={handleSaveDraft}
+                  title="Save report draft & Outcome Mapping selections to database"
+                >
+                  <Save size={14} />
+                  <span>{savingDraft ? 'Saving...' : activeDraftId ? 'Update Draft' : 'Save Draft'}</span>
+                </button>
+              </div>
             </div>
+
+            {/* Saved Drafts Switcher (Each Event Report Independent) */}
+            {draftsList.length > 0 && (
+              <div className="draft-toolbar">
+                <div className="draft-toolbar-label">
+                  <span>Saved Event Drafts ({draftsList.length}):</span>
+                  {activeDraftId && (
+                    <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                      Editing Draft #{activeDraftId}
+                    </span>
+                  )}
+                </div>
+                <div className="draft-chips-row">
+                  {draftsList.slice(0, 8).map((dr) => {
+                    const isActive = Number(activeDraftId) === Number(dr.id);
+                    const mapCount = countSelectedMappings(dr.outcome_mapping);
+                    return (
+                      <div key={dr.id} className={`draft-chip ${isActive ? 'is-active' : ''}`}>
+                        <button
+                          type="button"
+                          className="draft-chip-open"
+                          onClick={() => handleSelectDraft(dr)}
+                          title={`Load draft "${dr.title}" (${mapCount} Outcome cells mapped)`}
+                        >
+                          <span className="draft-chip-title">{dr.title}</span>
+                          {mapCount > 0 && <span className="draft-chip-count">{mapCount} CO</span>}
+                        </button>
+                        <button
+                          type="button"
+                          className="draft-chip-del"
+                          onClick={() => handleDeleteDraft(dr.id)}
+                          title="Delete draft"
+                          aria-label={`Delete draft ${dr.title}`}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Template File Upload Dropzone */}
             <div className="form-group" style={{ marginBottom: '16px' }}>
@@ -544,7 +748,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
             </div>
 
             {/* Program & Metadata Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px', marginBottom: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: '12px', marginBottom: '14px' }}>
               <div className="form-group">
                 <label className="form-label">2. Program (from Programs &amp; Events)</label>
                 <select
@@ -575,6 +779,19 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   <option value="Certificate">Certificate</option>
                   <option value="Notice">Circular / Notice</option>
                   <option value="Generated Document">Generated Document</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Export Format</label>
+                <select
+                  className="form-control"
+                  value={outputFormat}
+                  onChange={(e) => setOutputFormat(e.target.value)}
+                  data-testid="export-format-select"
+                >
+                  <option value="docx">Word Document (.docx)</option>
+                  <option value="pdf">PDF Document (.pdf)</option>
                 </select>
               </div>
             </div>
@@ -802,29 +1019,55 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
               )}
             </div>
 
+            {/* 4. Interactive Outcome Mapping (CO1-CO4 x PO1-PSO3) */}
+            <div className="form-group" style={{ marginBottom: '16px' }}>
+              <label className="form-label" style={{ fontWeight: 700, display: 'block', marginBottom: '8px' }}>
+                4. Interactive Outcome Mapping (Click cells to toggle ✓ · Auto-syncs to Stic AI &amp; Export)
+              </label>
+              <OutcomeMappingTable
+                value={outcomeMapping}
+                onChange={setOutcomeMapping}
+              />
+            </div>
+
             <div className="form-group">
               <label className="form-label" style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)' }}>
-                4. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 ? '*' : '(Optional when pictures attached)'}
+                5. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 && outcomeSelectedCount === 0 ? '*' : '(Optional when Outcome Mapping or pictures attached)'}
               </label>
-              <textarea
-                ref={matterRef}
-                className="matter-textarea"
-                rows={10}
-                style={{
-                  width: '100%',
-                  fontSize: '0.92rem',
-                  lineHeight: 1.6,
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-main)',
-                  color: 'var(--text-main)',
-                  resize: 'vertical'
-                }}
-                value={pastedMatter}
-                onChange={(e) => setPastedMatter(e.target.value)}
-                placeholder="Write rough notes or paste your matter here. Stic AI will format, polish, and merge it into your document..."
-              />
+              <div className="matter-prompt-frame">
+                {outcomeSelectedCount > 0 && (
+                  <div className="stic-ai-outcome-live-strip is-writer" data-testid="writer-outcome-summary">
+                    <div className="stic-ai-outcome-live-head">
+                      <span>Outcome Mapping Auto-Context (Included in Report)</span>
+                      <span className="stic-ai-outcome-badge">{outcomeSelectedCount} / 60</span>
+                    </div>
+                    <div className="stic-ai-outcome-live-lines">
+                      {outcomeSummaryLines.map((line) => (
+                        <div key={line} className="stic-ai-outcome-line">{line}</div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <textarea
+                  ref={matterRef}
+                  className="matter-textarea"
+                  rows={8}
+                  style={{
+                    width: '100%',
+                    fontSize: '0.92rem',
+                    lineHeight: 1.6,
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--text-main)',
+                    resize: 'vertical'
+                  }}
+                  value={pastedMatter}
+                  onChange={(e) => setPastedMatter(e.target.value)}
+                  placeholder="Write rough notes or paste your matter here. Stic AI will format, polish, and merge it with your Outcome Mapping table..."
+                />
+              </div>
             </div>
 
             <button
@@ -861,7 +1104,7 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   <h3 style={{ color: 'var(--text-main)', fontWeight: 600, marginBottom: '4px' }}>
                     {generatedResult.title}
                   </h3>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: 0 }}>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                     File: <strong>{generatedResult.file_name}</strong> ({(generatedResult.file_size / 1024).toFixed(1)} KB)
                     {generatedResult.embeddedImagesCount > 0 ? ` · ${generatedResult.embeddedImagesCount} Picture${generatedResult.embeddedImagesCount > 1 ? 's' : ''} Embedded` : ''}
                   </p>
@@ -953,6 +1196,16 @@ export default function DocumentsView({ showToast, allPrograms = [], openAddTrig
                   >
                     {generatedResult.formattedContent}
                   </div>
+                  {generatedResult.outcome_mapping && (
+                    <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
+                      <OutcomeMappingTable
+                        value={generatedResult.outcome_mapping}
+                        readOnly
+                        compact
+                        title="Embedded Outcome Mapping"
+                      />
+                    </div>
+                  )}
                   {Array.isArray(generatedResult.attachedSnapshots) && generatedResult.attachedSnapshots.length > 0 && (
                     <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
                       <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#ea580c', marginBottom: '8px' }}>

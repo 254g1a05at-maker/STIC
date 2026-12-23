@@ -549,6 +549,23 @@ async function initSqliteSchema() {
       used INTEGER DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_password_reset_lookup ON password_reset_codes(role, email);
+
+    -- AI DOCUMENT STUDIO DRAFTS (INDEPENDENT PER EVENT REPORT + OUTCOME MAPPING)
+    CREATE TABLE IF NOT EXISTS document_drafts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      program_id INTEGER,
+      title TEXT,
+      category TEXT DEFAULT 'Report',
+      output_format TEXT DEFAULT 'docx',
+      matter TEXT,
+      outcome_mapping TEXT DEFAULT '{"CO1":[],"CO2":[],"CO3":[],"CO4":[]}',
+      generated_result TEXT,
+      created_by TEXT DEFAULT 'admin',
+      updated_by TEXT DEFAULT 'admin',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE SET NULL
+    );
   `);
 
   try {
@@ -599,6 +616,12 @@ async function initSqliteSchema() {
   } catch (e) {}
   try {
     await db.exec('ALTER TABLE website_announcements ADD COLUMN program_id INTEGER;');
+  } catch (e) {}
+  try {
+    const docCols = await db.prepare('PRAGMA table_info(documents)').all();
+    if (!docCols.some((c) => c.name === 'outcome_mapping')) {
+      await db.prepare('ALTER TABLE documents ADD COLUMN outcome_mapping TEXT').run();
+    }
   } catch (e) {}
 }
 
@@ -904,6 +927,23 @@ async function initPgSchema() {
       used INTEGER DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_password_reset_lookup ON password_reset_codes(role, email);
+
+    ALTER TABLE documents ADD COLUMN IF NOT EXISTS outcome_mapping TEXT;
+
+    CREATE TABLE IF NOT EXISTS document_drafts (
+      id SERIAL PRIMARY KEY,
+      program_id INTEGER REFERENCES programs(id) ON DELETE SET NULL,
+      title TEXT,
+      category TEXT DEFAULT 'Report',
+      output_format TEXT DEFAULT 'docx',
+      matter TEXT,
+      outcome_mapping TEXT DEFAULT '{"CO1":[],"CO2":[],"CO3":[],"CO4":[]}',
+      generated_result TEXT,
+      created_by TEXT DEFAULT 'admin',
+      updated_by TEXT DEFAULT 'admin',
+      created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 }
 
@@ -925,6 +965,7 @@ const ORDERED_TABLES = [
   'website_announcements',
   'document_templates',
   'custom_templates',
+  'document_drafts',
   'audit_logs',
   'activity_logs'
 ];

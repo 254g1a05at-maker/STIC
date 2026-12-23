@@ -2189,6 +2189,24 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
+  // Document Drafts (persist report state & Outcome Mapping)
+  getDocumentDrafts: (programId) =>
+    request(`/documents/drafts${programId ? `?program_id=${programId}` : ''}`),
+  createDocumentDraft: (payload) =>
+    request('/documents/drafts', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  updateDocumentDraft: (id, payload) =>
+    request(`/documents/drafts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+  deleteDocumentDraft: (id) =>
+    request(`/documents/drafts/${id}`, {
+      method: 'DELETE'
+    }),
+
   // Finance
   getFinanceOverview: (year) =>
     request(`/finance/overview${year ? `?year=${year}` : ''}`),

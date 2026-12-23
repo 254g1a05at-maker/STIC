@@ -17,6 +17,11 @@ import {
   ExternalLink,
   FolderOpen,
   ImagePlus,
+  Images,
+  Plus,
+  ArrowUp,
+  Loader2,
+  Maximize2,
   Save,
   FilePlus2
 } from 'lucide-react';
@@ -62,6 +67,8 @@ export default function DocumentsView({
   // Stic AI Document Studio State
   const [templateFile, setTemplateFile] = useState(null);
   const [pictureItems, setPictureItems] = useState([]);
+  const [lightboxPicture, setLightboxPicture] = useState(null);
+  const [isComposerDragOver, setIsComposerDragOver] = useState(false);
   const [programPhotos, setProgramPhotos] = useState([]);
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
   const [loadingProgramPhotos, setLoadingProgramPhotos] = useState(false);
@@ -193,34 +200,77 @@ export default function DocumentsView({
   const addPictureFiles = (fileList) => {
     const incoming = Array.from(fileList || []);
     if (incoming.length === 0) return;
-    const validExts = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
-    const valid = incoming.filter((f) => validExts.includes(f.name.split('.').pop().toLowerCase()));
+    const validExts = ['png', 'jpg', 'jpeg', 'webp'];
+    const validMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    const valid = incoming.filter((f) => {
+      const ext = (f.name || '').split('.').pop().toLowerCase();
+      const mime = (f.type || '').toLowerCase();
+      return validExts.includes(ext) || validMimes.includes(mime);
+    });
     if (valid.length === 0) {
-      showToast('error', 'Unsupported Image Format', 'Please choose PNG, JPG, JPEG, or WEBP pictures.');
+      showToast('error', 'Unsupported Image Format', 'Please choose PNG, JPG, JPEG, or WEBP images.');
       return;
     }
 
     setPictureItems((prev) => {
       const remaining = Math.max(0, 12 - prev.length);
       if (remaining === 0) {
-        showToast('info', 'Maximum 12 Pictures', 'Up to 12 pictures can be attached per document.');
+        showToast('info', 'Maximum 12 Images', 'Up to 12 images can be attached per document.');
         return prev;
       }
       const next = valid.slice(0, remaining).map((file, idx) => {
         const previewUrl = URL.createObjectURL(file);
         pictureUrlsRef.current.push(previewUrl);
+        const safeName = file.name && file.name !== 'image.png'
+          ? file.name
+          : `screenshot_${Date.now()}_${idx + 1}.png`;
         return {
           id: `local-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
           file,
           remoteUrl: null,
           previewUrl,
-          name: file.name,
-          caption: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          name: safeName,
+          caption: safeName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
           isObjectUrl: true
         };
       });
       return [...prev, ...next];
     });
+  };
+
+  // Auto-resize unified composer textarea smoothly
+  const adjustComposerHeight = () => {
+    const el = matterRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextH = Math.min(340, Math.max(88, el.scrollHeight));
+    el.style.height = `${nextH}px`;
+  };
+
+  useEffect(() => {
+    adjustComposerHeight();
+  }, [pastedMatter, activeDraftId]);
+
+  const handleComposerPaste = (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const pastedImages = items
+      .filter((item) => item.kind === 'file' && /^image\/(png|jpe?g|webp)$/i.test(item.type))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+
+    if (pastedImages.length > 0) {
+      addPictureFiles(pastedImages);
+      showToast('success', 'Screenshot Attached', `Pasted ${pastedImages.length} image${pastedImages.length > 1 ? 's' : ''} into composer.`);
+    }
+  };
+
+  const handleComposerDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsComposerDragOver(false);
+    if (e.dataTransfer?.files?.length) {
+      addPictureFiles(e.dataTransfer.files);
+    }
   };
 
   const handleToggleProgramPhoto = (photo) => {
@@ -807,222 +857,10 @@ export default function DocumentsView({
               />
             </div>
 
-            <div className="form-group" style={{ marginBottom: '14px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                <label className="form-label" style={{ fontWeight: 700, margin: 0 }}>
-                  3. Add Pictures for Stic AI / Document (Optional — PNG, JPG, WEBP)
-                </label>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {aiProgramId && aiProgramId !== '__general__' && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                      onClick={() => setShowGalleryPicker((s) => !s)}
-                    >
-                      <ImagePlus size={13} />
-                      <span>{showGalleryPicker ? 'Hide Program Photos' : `Pick from Program Photos (${programPhotos.length})`}</span>
-                    </button>
-                  )}
-                  {pictureItems.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                      onClick={() => {
-                        pictureItems.forEach((p) => {
-                          if (p.isObjectUrl && p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
-                        });
-                        setPictureItems([]);
-                      }}
-                    >
-                      Clear ({pictureItems.length})
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div
-                onClick={() => document.getElementById('sticAiPicturesInput').click()}
-                style={{
-                  border: '1.5px dashed var(--border-subtle)',
-                  borderRadius: '10px',
-                  padding: '12px 14px',
-                  textAlign: 'center',
-                  background: 'var(--bg-main)',
-                  cursor: 'pointer'
-                }}
-              >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#ea580c', fontWeight: 600, fontSize: '0.84rem' }}>
-                  <ImagePlus size={18} />
-                  <span>
-                    {pictureItems.length > 0
-                      ? `${pictureItems.length} Picture${pictureItems.length > 1 ? 's' : ''} Ready · Click to Add More (Max 12)`
-                      : 'Click to Upload Pictures (Event Photos, Posters, Screenshots)'}
-                  </span>
-                </div>
-                <input
-                  id="sticAiPicturesInput"
-                  type="file"
-                  multiple
-                  accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.gif"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    addPictureFiles(e.target.files);
-                    e.target.value = '';
-                  }}
-                />
-              </div>
-
-              {showGalleryPicker && aiProgramId && aiProgramId !== '__general__' && (
-                <div
-                  style={{
-                    marginTop: '10px',
-                    padding: '10px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-surface-elevated)'
-                  }}
-                >
-                  {loadingProgramPhotos ? (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Loading program photos...</div>
-                  ) : programPhotos.length === 0 ? (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>No photos uploaded under this Program yet.</div>
-                  ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: '8px' }}>
-                      {programPhotos.map((ph) => {
-                        const selected = pictureItems.some((item) => item.remoteUrl === ph.image_url);
-                        return (
-                          <button
-                            key={ph.id}
-                            type="button"
-                            onClick={() => handleToggleProgramPhoto(ph)}
-                            style={{
-                              position: 'relative',
-                              padding: 0,
-                              borderRadius: '8px',
-                              overflow: 'hidden',
-                              border: selected ? '2px solid #ea580c' : '1px solid var(--border-subtle)',
-                              background: 'var(--bg-main)',
-                              cursor: 'pointer',
-                              height: '68px'
-                            }}
-                            title={ph.title || ph.caption || 'Toggle photo'}
-                          >
-                            <img
-                              src={ph.image_url}
-                              alt={ph.title || 'Program photo'}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                            />
-                            {selected && (
-                              <span
-                                style={{
-                                  position: 'absolute',
-                                  top: '4px',
-                                  right: '4px',
-                                  background: '#ea580c',
-                                  color: '#fff',
-                                  borderRadius: '999px',
-                                  padding: '1px 5px',
-                                  fontSize: '0.65rem',
-                                  fontWeight: 800
-                                }}
-                              >
-                                ✓
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {pictureItems.length > 0 && (
-                <div
-                  style={{
-                    marginTop: '10px',
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 140px), 1fr))',
-                    gap: '10px'
-                  }}
-                >
-                  {pictureItems.map((pic, idx) => (
-                    <div
-                      key={pic.id}
-                      style={{
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '10px',
-                        padding: '6px',
-                        background: 'var(--bg-main)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px'
-                      }}
-                    >
-                      <div style={{ position: 'relative', borderRadius: '7px', overflow: 'hidden', height: '84px', background: '#09090b' }}>
-                        <img
-                          src={pic.previewUrl}
-                          alt={pic.caption || pic.name}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                        />
-                        <span
-                          style={{
-                            position: 'absolute',
-                            top: '4px',
-                            left: '4px',
-                            background: 'rgba(9, 9, 11, 0.8)',
-                            color: '#fff',
-                            borderRadius: '6px',
-                            padding: '1px 6px',
-                            fontSize: '0.66rem',
-                            fontWeight: 700
-                          }}
-                        >
-                          Fig {idx + 1}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePicture(pic.id)}
-                          title="Remove picture"
-                          style={{
-                            position: 'absolute',
-                            top: '4px',
-                            right: '4px',
-                            width: '20px',
-                            height: '20px',
-                            borderRadius: '999px',
-                            border: 'none',
-                            background: 'rgba(220, 38, 38, 0.92)',
-                            color: '#fff',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        className="form-control"
-                        placeholder="Caption (optional)"
-                        value={pic.caption}
-                        onChange={(e) => handleUpdatePictureCaption(pic.id, e.target.value)}
-                        style={{ height: '28px', minHeight: '28px', padding: '4px 8px', fontSize: '0.72rem' }}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 4. Interactive Outcome Mapping (CO1-CO4 x PO1-PSO3) */}
+            {/* 3. Interactive Outcome Mapping (CO1-CO4 x PO1-PSO3) */}
             <div className="form-group" style={{ marginBottom: '16px' }}>
               <label className="form-label" style={{ fontWeight: 700, display: 'block', marginBottom: '8px' }}>
-                4. Interactive Outcome Mapping (Click cells to toggle ✓ · Auto-syncs to Stic AI &amp; Export)
+                3. Interactive Outcome Mapping (Click cells to toggle · Auto-syncs to Stic AI &amp; Export)
               </label>
               <OutcomeMappingTable
                 value={outcomeMapping}
@@ -1030,62 +868,225 @@ export default function DocumentsView({
               />
             </div>
 
+            {/* 4. Unified ChatGPT-Style Composer for Text & Images */}
             <div className="form-group">
-              <label className="form-label" style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)' }}>
-                5. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 && outcomeSelectedCount === 0 ? '*' : '(Optional when Outcome Mapping or pictures attached)'}
-              </label>
-              <div className="matter-prompt-frame">
-                {outcomeSelectedCount > 0 && (
-                  <div className="stic-ai-outcome-live-strip is-writer" data-testid="writer-outcome-summary">
-                    <div className="stic-ai-outcome-live-head">
-                      <span>Outcome Mapping Auto-Context (Included in Report)</span>
-                      <span className="stic-ai-outcome-badge">{outcomeSelectedCount} / 60</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                <label className="form-label" style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
+                  4. Matter / Notes / Prompt for Stic AI {pictureItems.length === 0 && outcomeSelectedCount === 0 ? '*' : '(Optional when Outcome Mapping or images attached)'}
+                </label>
+                {pictureItems.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ padding: '3px 10px', fontSize: '0.73rem', borderRadius: '999px' }}
+                    onClick={() => {
+                      pictureItems.forEach((p) => {
+                        if (p.isObjectUrl && p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+                      });
+                      setPictureItems([]);
+                    }}
+                  >
+                    Clear Images ({pictureItems.length})
+                  </button>
+                )}
+              </div>
+
+              {outcomeSelectedCount > 0 && (
+                <div className="stic-ai-outcome-live-strip is-writer" data-testid="writer-outcome-summary">
+                  <div className="stic-ai-outcome-live-head">
+                    <span>Outcome Mapping Auto-Context (Included in Report)</span>
+                    <span className="stic-ai-outcome-badge">{outcomeSelectedCount} / 60</span>
+                  </div>
+                  <div className="stic-ai-outcome-live-lines">
+                    {outcomeSummaryLines.map((line) => (
+                      <div key={line} className="stic-ai-outcome-line">{line}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div
+                className={`chatgpt-composer-box ${isComposerDragOver ? 'is-drag-over' : ''} ${generating ? 'is-generating' : ''}`}
+                data-testid="unified-ai-composer"
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  setIsComposerDragOver(true);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsComposerDragOver(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setIsComposerDragOver(false);
+                  }
+                }}
+                onDrop={handleComposerDrop}
+              >
+                <input
+                  id="sticAiPicturesInput"
+                  type="file"
+                  multiple
+                  accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    addPictureFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+
+                {/* Optional Gallery Picker Drawer (inline inside composer when opened) */}
+                {showGalleryPicker && aiProgramId && aiProgramId !== '__general__' && (
+                  <div className="composer-gallery-drawer">
+                    <div className="composer-gallery-head">
+                      <span>Program Gallery Photos</span>
+                      <button type="button" onClick={() => setShowGalleryPicker(false)} className="composer-gallery-close" aria-label="Close gallery picker">
+                        <X size={13} />
+                      </button>
                     </div>
-                    <div className="stic-ai-outcome-live-lines">
-                      {outcomeSummaryLines.map((line) => (
-                        <div key={line} className="stic-ai-outcome-line">{line}</div>
-                      ))}
-                    </div>
+                    {loadingProgramPhotos ? (
+                      <div className="composer-gallery-empty">Loading program photos...</div>
+                    ) : programPhotos.length === 0 ? (
+                      <div className="composer-gallery-empty">No photos uploaded under this Program yet.</div>
+                    ) : (
+                      <div className="composer-gallery-grid">
+                        {programPhotos.map((ph) => {
+                          const selected = pictureItems.some((item) => item.remoteUrl === ph.image_url);
+                          return (
+                            <button
+                              key={ph.id}
+                              type="button"
+                              onClick={() => handleToggleProgramPhoto(ph)}
+                              className={`composer-gallery-item ${selected ? 'is-selected' : ''}`}
+                              title={ph.title || ph.caption || 'Toggle photo'}
+                            >
+                              <img src={ph.image_url} alt={ph.title || 'Program photo'} />
+                              {selected && (
+                                <span className="composer-gallery-check" aria-hidden="true">
+                                  <Check size={11} strokeWidth={3} />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {/* Thumbnail Previews Inside Input Box Above Text */}
+                {pictureItems.length > 0 && (
+                  <div className="composer-thumbs-row" data-testid="composer-thumbnails">
+                    {pictureItems.map((pic, idx) => (
+                      <div key={pic.id} className="composer-thumb-item">
+                        <button
+                          type="button"
+                          className="composer-thumb-preview-btn"
+                          onClick={() => setLightboxPicture({ ...pic, index: idx + 1 })}
+                          title={`Preview ${pic.caption || pic.name}`}
+                          aria-label={`Preview attached image ${idx + 1}`}
+                        >
+                          <img src={pic.previewUrl} alt={pic.caption || pic.name} />
+                          <span className="composer-thumb-fig">Fig {idx + 1}</span>
+                          <span className="composer-thumb-zoom" aria-hidden="true">
+                            <Maximize2 size={11} />
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="composer-thumb-remove-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemovePicture(pic.id);
+                          }}
+                          title="Remove image"
+                          aria-label={`Remove ${pic.name}`}
+                        >
+                          <X size={11} strokeWidth={2.6} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Auto-Expanding Prompt Textarea */}
                 <textarea
                   ref={matterRef}
-                  className="matter-textarea"
-                  rows={8}
-                  style={{
-                    width: '100%',
-                    fontSize: '0.92rem',
-                    lineHeight: 1.6,
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-main)',
-                    color: 'var(--text-main)',
-                    resize: 'vertical'
-                  }}
+                  className="chatgpt-composer-textarea"
+                  rows={3}
                   value={pastedMatter}
-                  onChange={(e) => setPastedMatter(e.target.value)}
-                  placeholder="Write rough notes or paste your matter here. Stic AI will format, polish, and merge it with your Outcome Mapping table..."
+                  onChange={(e) => {
+                    setPastedMatter(e.target.value);
+                    adjustComposerHeight();
+                  }}
+                  onPaste={handleComposerPaste}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !generating) {
+                      e.preventDefault();
+                      handleGenerateWithSticAi();
+                    }
+                  }}
+                  disabled={generating}
+                  placeholder="Write your notes/prompt, drop images, or press Ctrl+V to paste screenshots. Stic AI merges text, images & Outcome Mapping..."
                 />
+
+                {/* Bottom Bar: Circular + (Left) & Orange Upward-Arrow Generate Button (Right) */}
+                <div className="chatgpt-composer-bar">
+                  <div className="chatgpt-composer-left">
+                    <button
+                      type="button"
+                      className="composer-attach-btn"
+                      data-testid="composer-attach-btn"
+                      onClick={() => document.getElementById('sticAiPicturesInput')?.click()}
+                      disabled={generating}
+                      title="Attach images (PNG, JPG, JPEG, WEBP)"
+                      aria-label="Attach images"
+                    >
+                      <Plus size={18} strokeWidth={2.4} />
+                    </button>
+
+                    {aiProgramId && aiProgramId !== '__general__' && (
+                      <button
+                        type="button"
+                        className={`composer-pill-btn ${showGalleryPicker ? 'is-active' : ''}`}
+                        onClick={() => setShowGalleryPicker((s) => !s)}
+                        disabled={generating}
+                        title="Pick existing photos from selected Program"
+                      >
+                        <Images size={14} />
+                        <span>Program Photos ({programPhotos.length})</span>
+                      </button>
+                    )}
+
+                    <span className="composer-hint-text">
+                      {generating
+                        ? 'Stic AI is drafting your document...'
+                        : isComposerDragOver
+                        ? 'Drop images to attach'
+                        : pictureItems.length > 0
+                        ? `${pictureItems.length} / 12 images attached`
+                        : 'PNG, JPG, WEBP · Drag & drop or Ctrl+V'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="composer-send-btn"
+                    data-testid="composer-generate-btn"
+                    onClick={handleGenerateWithSticAi}
+                    disabled={generating}
+                    title={generating ? 'Generating document...' : 'Generate Document with Stic AI (Ctrl+Enter)'}
+                    aria-label="Generate Document with Stic AI"
+                  >
+                    {generating ? (
+                      <Loader2 size={18} className="spin" />
+                    ) : (
+                      <ArrowUp size={18} strokeWidth={2.6} />
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
-
-            <button
-              className="btn btn-primary"
-              style={{
-                width: '100%',
-                padding: '12px 16px',
-                fontSize: '0.94rem',
-                fontWeight: 600,
-                justifyContent: 'center',
-                marginTop: '14px'
-              }}
-              onClick={handleGenerateWithSticAi}
-              disabled={generating}
-            >
-              <Sparkles size={17} />
-              <span>{generating ? 'Stic AI is Writing Your Document...' : 'Generate Document with Stic AI'}</span>
-            </button>
           </div>
 
           {/* RIGHT: Stic AI Output & Upload to Program Documents */}
@@ -1614,6 +1615,51 @@ export default function DocumentsView({
                   {viewerData?.errorMessage || 'Preview unavailable. Click Download above to open on your device.'}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Enlarged Image Preview Lightbox Modal */}
+      {lightboxPicture && (
+        <div
+          className="modal-overlay composer-lightbox-overlay"
+          data-testid="composer-image-lightbox"
+          onClick={() => setLightboxPicture(null)}
+        >
+          <div className="modal-card composer-lightbox-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>
+                Attached Image Preview · Fig {lightboxPicture.index}
+              </h3>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setLightboxPicture(null)}
+                aria-label="Close image preview"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body composer-lightbox-body">
+              <img
+                src={lightboxPicture.previewUrl}
+                alt={lightboxPicture.caption || lightboxPicture.name}
+                className="composer-lightbox-img"
+              />
+              <div className="form-group" style={{ marginTop: '12px' }}>
+                <label className="form-label" style={{ fontSize: '0.78rem' }}>
+                  Caption included in generated document
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={
+                    pictureItems.find((p) => p.id === lightboxPicture.id)?.caption ?? lightboxPicture.caption ?? ''
+                  }
+                  onChange={(e) => handleUpdatePictureCaption(lightboxPicture.id, e.target.value)}
+                  placeholder="Optional caption"
+                />
+              </div>
             </div>
           </div>
         </div>

@@ -2029,24 +2029,29 @@
 /* ==================== A4 DESK WORKSPACE & WHITE SHEETS ==================== */
 .a4-workspace-scroll {
   width: 100%;
-  max-height: calc(100vh - 250px);
-  min-height: 520px;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
   padding: 20px 12px 36px;
   border-radius: 22px;
-  background: rgba(15, 23, 42, 0.08);
+  background: rgba(241, 245, 249, 0.72);
   border: 1px solid var(--glass-border-subtle, rgba(15, 23, 42, 0.1));
+  isolation: isolate;
 }
 
 [data-theme="dark"] .a4-workspace-scroll {
-  background: rgba(0, 0, 0, 0.28);
+  background: rgba(12, 14, 22, 0.78);
   border-color: rgba(255, 255, 255, 0.12);
 }
 
 .a4-pages-stack {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  width: max-content;
+  min-width: 100%;
   gap: 28px;
 }
 
@@ -2054,6 +2059,8 @@
   width: 794px;
   min-width: 794px;
   min-height: 1123px;
+  margin: 0 auto;
+  scroll-margin-top: 96px;
   background: #ffffff !important;
   color: #0f172a !important;
   font-family: 'Times New Roman', Times, Georgia, serif;
@@ -2065,6 +2072,7 @@
   flex-direction: column;
   box-sizing: border-box;
   position: relative;
+  contain: layout style;
 }
 
 /* Authentic SRIT Orange-Bordered Header (Matches Master PDF Page 1-4) */
@@ -2537,6 +2545,8 @@
 
 .a4-preview-body {
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   background: rgba(15, 23, 42, 0.12);
   padding: 20px;
 }
@@ -2544,7 +2554,9 @@
 .a4-preview-pages {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  width: max-content;
+  min-width: 100%;
   gap: 20px;
 }
 
@@ -2562,11 +2574,16 @@
 
 @media (max-width: 900px) {
   .template-ribbon-glass {
-    top: 72px;
     padding: 10px;
   }
   .template-program-select {
     max-width: 100%;
     width: 100% !important;
+  }
+  .a4-workspace-scroll {
+    padding: 12px 8px 28px;
+  }
+  .a4-srit-college-name {
+    font-size: 18px;
   }
 }

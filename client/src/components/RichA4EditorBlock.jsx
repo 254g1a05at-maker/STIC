@@ -46,22 +46,34 @@ export default function RichA4EditorBlock({
     selectedImgWrapRef.current = null;
   }, [syncVersion]);
 
-  // Monitor physical overflow vs A4 printable height
+  const lastMeasuredPagesRef = useRef(1);
+
+  // Monitor physical overflow vs A4 printable height (debounced cleanly to prevent jitter)
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
+    let rafId = null;
     const measure = () => {
-      const h = el.scrollHeight || 0;
-      const pagesNeeded = Math.max(1, Math.ceil(h / Math.max(240, printableHeightPx)));
-      setOverflowPages(pagesNeeded);
-      if (typeof onOverflowPagesChange === 'function') {
-        onOverflowPagesChange(pagesNeeded);
-      }
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const h = el.scrollHeight || 0;
+        const pagesNeeded = Math.max(1, Math.ceil(h / Math.max(240, printableHeightPx)));
+        if (pagesNeeded !== lastMeasuredPagesRef.current) {
+          lastMeasuredPagesRef.current = pagesNeeded;
+          setOverflowPages(pagesNeeded);
+          if (typeof onOverflowPagesChange === 'function') {
+            onOverflowPagesChange(pagesNeeded);
+          }
+        }
+      });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, [printableHeightPx]);
 
   const emitHtml = () => {

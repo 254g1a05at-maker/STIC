@@ -93,8 +93,8 @@ export default function EventReportTemplateEditor({
   const [dirty, setDirty] = useState(false);
   const [autoSaveState, setAutoSaveState] = useState('Ready');
 
-  // Toolbar, Zoom & Page Navigation state
-  const [zoom, setZoom] = useState(0.95);
+  // Toolbar, Zoom & Page Navigation state (default 100% — no transform jitter)
+  const [zoom, setZoom] = useState(1.0);
   const [activePageNav, setActivePageNav] = useState(1);
   const [fontSizePt, setFontSizePt] = useState('11.5pt');
   const [savingDraft, setSavingDraft] = useState(false);
@@ -139,13 +139,6 @@ export default function EventReportTemplateEditor({
 
   useEffect(() => {
     loadDrafts();
-  }, []);
-
-  // Auto-fit zoom slightly on compact screens while preserving zoom buttons
-  useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 860) {
-      setZoom(0.5);
-    }
   }, []);
 
   const updateField = (field, val) => {
@@ -842,14 +835,10 @@ export default function EventReportTemplateEditor({
       <div className="a4-workspace-scroll">
         <div
           className="a4-pages-stack"
-          style={{
-            transform: zoom !== 1 ? `scale(${zoom})` : 'none',
-            transformOrigin: 'top center',
-            marginBottom: zoom < 1 ? `-${Math.round((1 - zoom) * 1800)}px` : `${Math.round((zoom - 1) * 1200)}px`
-          }}
+          style={zoom !== 1 ? { zoom } : undefined}
         >
           {/* ==================== PAGE 1: EVENT REPORT ==================== */}
-          <section ref={pageRefs[1]} className="a4-sheet" data-testid="a4-page-1" onClick={() => setActivePageNav(1)}>
+          <section ref={pageRefs[1]} className="a4-sheet" data-testid="a4-page-1">
             <SritMasterHeader />
             <h2 className="a4-page-heading">Event Report</h2>
 
@@ -953,7 +942,6 @@ export default function EventReportTemplateEditor({
               onChange={(html) => updateField('briefReportHtml', html)}
               onActiveEditor={(refObj) => {
                 activeEditorRef.current = refObj;
-                setActivePageNav(1);
               }}
               printableHeightPx={465}
               placeholder="Click directly here to write the Brief Report on the Event, paste screenshots (Ctrl+V), or insert images..."
@@ -962,7 +950,7 @@ export default function EventReportTemplateEditor({
           </section>
 
           {/* ==================== PAGE 2: CSE-STIC OUTCOMES ==================== */}
-          <section ref={pageRefs[2]} className="a4-sheet" data-testid="a4-page-2" onClick={() => setActivePageNav(2)}>
+          <section ref={pageRefs[2]} className="a4-sheet" data-testid="a4-page-2">
             <SritMasterHeader />
             <h2 className="a4-page-heading">CSE-STIC Outcomes</h2>
 
@@ -991,7 +979,7 @@ export default function EventReportTemplateEditor({
           </section>
 
           {/* ==================== PAGE 3: PERMISSION LETTER ==================== */}
-          <section ref={pageRefs[3]} className="a4-sheet" data-testid="a4-page-3" onClick={() => setActivePageNav(3)}>
+          <section ref={pageRefs[3]} className="a4-sheet" data-testid="a4-page-3">
             <SritMasterHeader />
             <h2 className="a4-page-heading">Permission Letter</h2>
 
@@ -1002,7 +990,6 @@ export default function EventReportTemplateEditor({
               onChange={(html) => updateField('permissionLetterHtml', html)}
               onActiveEditor={(refObj) => {
                 activeEditorRef.current = refObj;
-                setActivePageNav(3);
               }}
               printableHeightPx={800}
               placeholder="Click to type the official Permission Letter text, paste (Ctrl+V) a scanned permission letter image, or drag & drop files..."
@@ -1011,7 +998,7 @@ export default function EventReportTemplateEditor({
           </section>
 
           {/* ==================== PAGE 4: FEEDBACK FORM ==================== */}
-          <section ref={pageRefs[4]} className="a4-sheet a4-sheet-page4" data-testid="a4-page-4" onClick={() => setActivePageNav(4)}>
+          <section ref={pageRefs[4]} className="a4-sheet a4-sheet-page4" data-testid="a4-page-4">
             <SritMasterHeader />
             <h2 className="a4-page-heading">Feedback Form</h2>
 
@@ -1023,7 +1010,6 @@ export default function EventReportTemplateEditor({
                 onChange={(html) => updateField('feedbackFormHtml', html)}
                 onActiveEditor={(refObj) => {
                   activeEditorRef.current = refObj;
-                  setActivePageNav(4);
                 }}
                 printableHeightPx={720}
                 placeholder="Click to add Feedback Form notes, summary metrics, Google Form screenshots (Ctrl+V), or feedback images..."

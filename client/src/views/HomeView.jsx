@@ -508,13 +508,16 @@ export default function HomeView({
         {/* Top Institutional Bar with Right-Top Dashboard SRIT Logo */}
         <div className="home-hero-top-bar">
           <div className="home-college-pill">
-            <img src="/srit_wing_graphic_dark.png" alt="SRIT" className="home-college-wing-dark" />
-            <img src="/srit_wing_graphic_light.png" alt="SRIT" className="home-college-wing-light" />
+            <img
+              src="/srit_logo_exact_dark.png"
+              alt="SRIT Emblem"
+              className="home-college-round-emblem"
+            />
             <span>SRINIVASA RAMANUJAN INSTITUTE OF TECHNOLOGY (AUTONOMOUS) · ANANTAPUR</span>
           </div>
 
           <div className="home-hero-srit-corner" title="Srinivasa Ramanujan Institute of Technology (SRIT)">
-            <SRITLogo height={34} />
+            <SRITLogo height={50} />
           </div>
         </div>
 

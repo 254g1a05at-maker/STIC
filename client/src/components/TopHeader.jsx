@@ -329,7 +329,7 @@ export default function TopHeader({
             style={{
               display: 'flex',
               alignItems: 'center',
-              paddingLeft: '10px',
+              paddingLeft: '12px',
               borderLeft: '1px solid var(--border-subtle)',
               cursor: 'pointer',
               flexShrink: 0
@@ -337,7 +337,7 @@ export default function TopHeader({
             title="Srinivasa Ramanujan Institute of Technology (SRIT)"
             onClick={() => setView('dashboard')}
           >
-            <SRITLogo height={32} />
+            <SRITLogo height={winWidth >= 1240 ? 48 : 38} />
           </div>
         )}
       </div>

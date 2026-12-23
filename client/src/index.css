@@ -2608,15 +2608,15 @@ img {
 }
 
 .dashboard-logo-gem {
-  width: 56px;
-  height: 56px;
+  width: 68px;
+  height: 68px;
   border-radius: var(--radius-lg);
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: 6px;
   flex-shrink: 0;
 }
 
@@ -4085,23 +4085,24 @@ img {
 .home-college-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 12px;
+  gap: 12px;
+  padding: 6px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-elevated);
   color: var(--text-muted);
-  font-size: 0.78rem;
-  font-weight: 500;
+  font-size: 0.84rem;
+  font-weight: 600;
   margin-bottom: 12px;
   max-width: 100%;
 }
 
 .home-college-pill img {
-  height: 20px;
+  height: 40px;
   width: auto;
   object-fit: contain;
   flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(234, 88, 12, 0.28));
 }
 
 [data-theme="dark"] .home-college-wing-light { display: none; }

@@ -1,15 +1,18 @@
 import React from 'react';
 
-export default function SRITLogo({ height = 32 }) {
+export default function SRITLogo({ height = 46 }) {
+  const boxHeight = Math.round(height + 10);
+
   return (
     <div
+      className="srit-banner-badge"
       style={{
-        height: '38px',
-        background: '#ffffff',
-        padding: '2px 8px',
-        borderRadius: '9px',
-        border: '1.5px solid #ea580c',
-        boxShadow: '0 2px 8px rgba(15, 23, 42, 0.1)',
+        height: `${boxHeight}px`,
+        background: 'rgba(255, 255, 255, 0.96)',
+        padding: '4px 12px',
+        borderRadius: '14px',
+        border: '1.5px solid rgba(234, 88, 12, 0.78)',
+        boxShadow: '0 4px 14px -4px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -23,6 +26,7 @@ export default function SRITLogo({ height = 32 }) {
         style={{
           height: `${height}px`,
           width: 'auto',
+          maxWidth: '100%',
           display: 'block',
           objectFit: 'contain'
         }}

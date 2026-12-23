@@ -335,14 +335,14 @@
    ========================================================================== */
 [data-ui-style="liquid"] .top-header {
   position: sticky;
-  top: 12px;
+  top: 10px;
   z-index: 60;
-  margin: 12px 20px 6px;
+  margin: 10px 20px 6px;
   width: calc(100% - 40px);
   max-width: calc(100% - 40px);
-  height: 60px;
-  padding: 0 16px;
-  gap: 10px;
+  height: 74px;
+  padding: 0 18px;
+  gap: 12px;
   box-sizing: border-box;
   border-radius: 999px;
   background: var(--glass-surface-elevated) !important;
@@ -354,12 +354,12 @@
 
 [data-ui-style="liquid"] .header-left-group {
   min-width: 0;
-  flex: 1 1 140px;
+  flex: 1 1 110px;
 }
 
 [data-ui-style="liquid"] .header-search {
   min-width: 100px;
-  max-width: 260px;
+  max-width: 240px;
 }
 
 [data-ui-style="liquid"] .header-actions {

@@ -734,29 +734,27 @@
 }
 
 [data-ui-style="liquid"] .showcase-carousel-card.is-center {
-  border: 1.5px solid rgba(234, 88, 12, 0.82);
+  border: 1.5px solid rgba(234, 88, 12, 0.72);
   box-shadow:
-    0 28px 54px -14px rgba(234, 88, 12, 0.34),
-    0 16px 32px -12px rgba(15, 23, 42, 0.22),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98);
+    0 20px 40px -16px rgba(234, 88, 12, 0.24),
+    0 12px 24px -10px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 
 [data-ui-style="liquid"] .showcase-carousel-slide.is-side .showcase-carousel-card {
-  border-color: rgba(255, 255, 255, 0.48);
-  backdrop-filter: blur(26px) saturate(195%);
-  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border-color: rgba(255, 255, 255, 0.56);
 }
 
 [data-ui-style="liquid"] .showcase-carousel-media {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.32);
 }
 
 [data-ui-style="liquid"][data-theme="dark"] .showcase-carousel-media {
-  background: rgba(12, 14, 20, 0.45);
+  background: rgba(12, 14, 20, 0.52);
 }
 
-/* Keep center & fullscreen photographs 100% razor-sharp while allowing 3D coverflow depth on side slides */
-[data-ui-style="liquid"] .showcase-carousel-slide.is-center .showcase-carousel-media img,
+/* Keep ALL photographs 100% razor-sharp with zero blur */
+[data-ui-style="liquid"] .showcase-carousel-media img,
 [data-ui-style="liquid"] .photo-gallery-item img,
 [data-ui-style="liquid"] .showcase-fullscreen-img {
   filter: none !important;

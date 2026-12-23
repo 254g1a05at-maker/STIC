@@ -4488,9 +4488,7 @@ img {
 .showcase-carousel-viewport {
   width: 100%;
   overflow: hidden;
-  padding: 38px 10px 44px;
-  perspective: 1200px;
-  perspective-origin: 50% 50%;
+  padding: 18px 8px 24px;
   touch-action: pan-y;
   cursor: grab;
 }
@@ -4502,8 +4500,7 @@ img {
 .showcase-carousel-track {
   display: flex;
   align-items: center;
-  transform-style: preserve-3d;
-  transition: transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
@@ -4513,79 +4510,77 @@ img {
 
 .showcase-carousel-slide {
   flex-shrink: 0;
-  padding: 8px 14px;
+  padding: 4px 12px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  transform-style: preserve-3d;
   transition:
-    opacity 780ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 780ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 780ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform, opacity, filter;
+    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .showcase-carousel-track.is-snapping .showcase-carousel-slide {
   transition: none !important;
 }
 
+/* Native 1:1 raster clarity for center card: no GPU magnification blur or giant pop */
 .showcase-carousel-slide.is-center {
   opacity: 1;
-  filter: blur(0px) brightness(1);
-  transform: scale(1.2) translateZ(100px);
+  filter: none;
+  transform: scale(1);
   z-index: 4;
 }
 
 .showcase-carousel-slide.is-side {
-  opacity: 0.7;
-  filter: blur(7px) brightness(0.65);
+  opacity: 0.78;
+  filter: brightness(0.92);
   z-index: 2;
   cursor: pointer;
 }
 
 .showcase-carousel-slide.is-side-left {
-  transform: scale(0.85) translateZ(-120px) rotateY(18deg);
+  transform: perspective(1200px) scale(0.91) rotateY(6deg);
 }
 
 .showcase-carousel-slide.is-side-right {
-  transform: scale(0.85) translateZ(-120px) rotateY(-18deg);
+  transform: perspective(1200px) scale(0.91) rotateY(-6deg);
 }
 
 .showcase-carousel-slide.is-far {
-  opacity: 0.35;
-  filter: blur(9px) brightness(0.55);
-  transform: scale(0.75) translateZ(-200px);
+  opacity: 0.5;
+  filter: brightness(0.86);
+  transform: scale(0.84);
   z-index: 0;
 }
 
 .showcase-carousel-slide.is-side:hover {
-  opacity: 0.86;
-  filter: blur(4px) brightness(0.82);
+  opacity: 0.94;
+  filter: brightness(0.98);
 }
 
 .mode-mobile .showcase-carousel-viewport {
-  padding: 16px 4px 20px;
+  padding: 12px 4px 16px;
 }
 
 .mode-mobile .showcase-carousel-slide.is-center {
-  transform: scale(1) translateZ(0);
+  transform: scale(1);
 }
 
 .mode-mobile .showcase-carousel-slide.is-side {
-  transform: scale(0.95) translateZ(0);
+  transform: scale(0.95);
   opacity: 0.9;
   filter: none;
 }
 
 @media (max-width: 639px) {
   .showcase-carousel-viewport {
-    padding: 16px 4px 20px;
+    padding: 12px 4px 16px;
   }
   .showcase-carousel-slide.is-center {
-    transform: scale(1) translateZ(0);
+    transform: scale(1);
   }
   .showcase-carousel-slide.is-side {
-    transform: scale(0.95) translateZ(0);
+    transform: scale(0.95);
     opacity: 0.9;
     filter: none;
   }
@@ -4617,8 +4612,8 @@ img {
 .showcase-carousel-media {
   position: relative;
   width: 100%;
-  height: auto;
-  padding: 0;
+  height: clamp(230px, 27vw, 330px);
+  padding: 10px;
   background: var(--bg-surface-elevated);
   display: flex;
   align-items: center;
@@ -4629,9 +4624,9 @@ img {
 
 .showcase-carousel-media img {
   width: 100%;
-  height: auto;
-  max-height: 440px;
+  height: 100%;
   object-fit: contain;
+  border-radius: 10px;
   display: block;
 }
 
@@ -4832,8 +4827,8 @@ img {
 }
 
 .showcase-fullscreen-dialog {
-  width: min(1100px, 95vw);
-  max-height: 92vh;
+  width: min(860px, 90vw);
+  max-height: 86vh;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import OutcomeMappingTable from '../components/OutcomeMappingTable';
+import EventReportTemplateEditor from '../components/EventReportTemplateEditor';
 import {
   createEmptyOutcomeMapping,
   normalizeOutcomeMapping,
@@ -635,6 +636,15 @@ export default function DocumentsView({
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setActiveTab('event-template')}
+            data-testid="open-event-template-header-btn"
+          >
+            <FileText size={16} />
+            <span>Event Report Template</span>
+          </button>
+          <button
             className="btn btn-primary"
             onClick={() => {
               setDocForm({ program_id: '', title: '', category: 'Report', description: '', file: null });
@@ -659,6 +669,16 @@ export default function DocumentsView({
           </button>
 
           <button
+            type="button"
+            className={`tab-btn ${activeTab === 'event-template' ? 'active' : ''}`}
+            onClick={() => setActiveTab('event-template')}
+            data-testid="tab-event-report-template"
+          >
+            <FileText size={16} />
+            <span>Event Report Template</span>
+          </button>
+
+          <button
             className={`tab-btn ${activeTab === 'program-docs' ? 'active' : ''}`}
             onClick={() => setActiveTab('program-docs')}
           >
@@ -669,7 +689,20 @@ export default function DocumentsView({
       </div>
 
       {/* ============================================================ */}
-      {/* 1. STIC AI DOCUMENT STUDIO (Replaces My Templates)           */}
+      {/* 1. EVENT REPORT TEMPLATE INTERACTIVE 4-PAGE WORD EDITOR       */}
+      {/* ============================================================ */}
+      {activeTab === 'event-template' && (
+        <EventReportTemplateEditor
+          allPrograms={programsList}
+          outcomeMapping={outcomeMapping}
+          onOutcomeMappingChange={setOutcomeMapping}
+          showToast={showToast}
+          onSavedToProgramDocs={fetchProgramDocuments}
+        />
+      )}
+
+      {/* ============================================================ */}
+      {/* 2. STIC AI DOCUMENT STUDIO (Replaces My Templates)           */}
       {/* ============================================================ */}
       {activeTab === 'stic-ai' && (
         <div className="template-generator-grid">

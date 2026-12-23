@@ -2183,6 +2183,16 @@ export const api = {
       method: 'POST',
       body: formData
     }),
+  aiFillEventReport: (formData) =>
+    request('/ai/ai-fill-event-report', {
+      method: 'POST',
+      body: formData
+    }),
+  exportEventReport: (payload) =>
+    request('/ai/export-event-report', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   saveGeneratedDocumentToProgram: (payload) =>
     request('/ai/save-generated-document', {
       method: 'POST',

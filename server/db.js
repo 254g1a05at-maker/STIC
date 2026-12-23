@@ -559,6 +559,7 @@ async function initSqliteSchema() {
       output_format TEXT DEFAULT 'docx',
       matter TEXT,
       outcome_mapping TEXT DEFAULT '{"CO1":[],"CO2":[],"CO3":[],"CO4":[]}',
+      report_data TEXT,
       generated_result TEXT,
       created_by TEXT DEFAULT 'admin',
       updated_by TEXT DEFAULT 'admin',
@@ -621,6 +622,12 @@ async function initSqliteSchema() {
     const docCols = await db.prepare('PRAGMA table_info(documents)').all();
     if (!docCols.some((c) => c.name === 'outcome_mapping')) {
       await db.prepare('ALTER TABLE documents ADD COLUMN outcome_mapping TEXT').run();
+    }
+  } catch (e) {}
+  try {
+    const draftCols = await db.prepare('PRAGMA table_info(document_drafts)').all();
+    if (!draftCols.some((c) => c.name === 'report_data')) {
+      await db.prepare('ALTER TABLE document_drafts ADD COLUMN report_data TEXT').run();
     }
   } catch (e) {}
 }
@@ -938,12 +945,14 @@ async function initPgSchema() {
       output_format TEXT DEFAULT 'docx',
       matter TEXT,
       outcome_mapping TEXT DEFAULT '{"CO1":[],"CO2":[],"CO3":[],"CO4":[]}',
+      report_data TEXT,
       generated_result TEXT,
       created_by TEXT DEFAULT 'admin',
       updated_by TEXT DEFAULT 'admin',
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     );
+    ALTER TABLE document_drafts ADD COLUMN IF NOT EXISTS report_data TEXT;
   `);
 }
 

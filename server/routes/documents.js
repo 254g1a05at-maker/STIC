@@ -608,6 +608,7 @@ router.delete('/templates/:id', requireAuth, async (req, res) => {
 function parseDraftRow(row) {
   if (!row) return null;
   let parsedResult = null;
+  let parsedReportData = null;
   if (row.generated_result) {
     try {
       parsedResult = typeof row.generated_result === 'string' ? JSON.parse(row.generated_result) : row.generated_result;
@@ -615,9 +616,17 @@ function parseDraftRow(row) {
       parsedResult = null;
     }
   }
+  if (row.report_data) {
+    try {
+      parsedReportData = typeof row.report_data === 'string' ? JSON.parse(row.report_data) : row.report_data;
+    } catch {
+      parsedReportData = null;
+    }
+  }
   return {
     ...row,
     outcome_mapping: normalizeOutcomeMapping(row.outcome_mapping),
+    report_data: parsedReportData,
     generated_result: parsedResult
   };
 }
@@ -656,6 +665,7 @@ router.post('/drafts', requireAuth, async (req, res) => {
       output_format = 'docx',
       matter = '',
       outcome_mapping = null,
+      report_data = null,
       generated_result = null
     } = req.body || {};
 
@@ -668,8 +678,8 @@ router.post('/drafts', requireAuth, async (req, res) => {
     const result = await db.prepare(`
       INSERT INTO document_drafts (
         program_id, title, category, output_format, matter,
-        outcome_mapping, generated_result, created_by, updated_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        outcome_mapping, report_data, generated_result, created_by, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       cleanProgId,
       cleanTitle,
@@ -677,6 +687,7 @@ router.post('/drafts', requireAuth, async (req, res) => {
       cleanFormat,
       String(matter || ''),
       JSON.stringify(cleanMapping),
+      report_data ? JSON.stringify(report_data) : null,
       generated_result ? JSON.stringify(generated_result) : null,
       userLabel,
       userLabel
@@ -718,6 +729,7 @@ router.put('/drafts/:id', requireAuth, async (req, res) => {
       output_format,
       matter,
       outcome_mapping,
+      report_data,
       generated_result
     } = req.body || {};
 
@@ -733,6 +745,9 @@ router.put('/drafts/:id', requireAuth, async (req, res) => {
     const cleanTitle = title !== undefined ? (String(title).trim() || existing.title || 'Untitled Event Report') : existing.title;
     const cleanMatter = matter !== undefined ? String(matter) : (existing.matter || '');
     const cleanCategory = category !== undefined ? String(category || 'Report').trim() : (existing.category || 'Report');
+    const serializedReportData = report_data !== undefined
+      ? (report_data ? JSON.stringify(report_data) : null)
+      : existing.report_data;
     const serializedResult = generated_result !== undefined
       ? (generated_result ? JSON.stringify(generated_result) : null)
       : existing.generated_result;
@@ -745,6 +760,7 @@ router.put('/drafts/:id', requireAuth, async (req, res) => {
         output_format = ?,
         matter = ?,
         outcome_mapping = ?,
+        report_data = ?,
         generated_result = ?,
         updated_by = ?,
         updated_at = CURRENT_TIMESTAMP
@@ -756,6 +772,7 @@ router.put('/drafts/:id', requireAuth, async (req, res) => {
       cleanFormat,
       cleanMatter,
       JSON.stringify(cleanMapping),
+      serializedReportData,
       serializedResult,
       req.user?.username || 'admin',
       draftId

@@ -16,6 +16,10 @@ const {
   buildDocxOutcomeMappingTableXml,
   drawPdfOutcomeMappingTable
 } = require('../utils/outcomeMapping');
+const {
+  buildEventReportPdfBuffer,
+  buildEventReportDocxBuffer
+} = require('../utils/eventReportTemplateExport');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
@@ -1632,6 +1636,209 @@ router.post('/save-generated-document', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[SAVE GENERATED DOC ERROR]', err);
     return res.status(500).json({ success: false, message: 'Failed to save document to Program Documents.' });
+  }
+});
+
+// POST /api/ai/ai-fill-event-report — Stic AI smartly populates the 4-page Event Report Template
+router.post(
+  '/ai-fill-event-report',
+  requireAuth,
+  upload.fields([{ name: 'pictures', maxCount: 12 }]),
+  async (req, res) => {
+    try {
+      const notes = String(req.body?.notes || '').trim();
+      let existingData = {};
+      if (req.body?.existing_report_data) {
+        try {
+          existingData = JSON.parse(req.body.existing_report_data) || {};
+        } catch {
+          existingData = {};
+        }
+      }
+      const normalizedMapping = normalizeOutcomeMapping(req.body?.outcome_mapping || existingData.outcomeMapping);
+      const selectedCount = countOutcomeSelections(normalizedMapping);
+      const outcomeSummary = formatOutcomeMappingLines(normalizedMapping);
+      const pictureUploads = Array.isArray(req.files?.pictures) ? req.files.pictures : [];
+
+      if (!notes && pictureUploads.length === 0) {
+        cleanupRequestFiles(req);
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter rough notes or attach images for Stic AI to populate the template.'
+        });
+      }
+
+      const attachedImages = pictureUploads.map((f, idx) => {
+        const ext = (path.extname(f.originalname).replace('.', '').toLowerCase() || 'png').replace('jpeg', 'jpg');
+        const buf = fs.readFileSync(f.path);
+        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        return {
+          buffer: buf,
+          ext,
+          name: f.originalname,
+          dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+          caption: f.originalname.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ') || `Image ${idx + 1}`
+        };
+      });
+
+      const systemPrompt = `You are "Stic AI", the official CSE-STIC Event Report assistant at SRIT (Srinivasa Ramanujan Institute of Technology).
+Populate the 4-page STIC Event Report Template using ONLY the user's rough notes, attached images, and any already-entered manual fields.
+
+STRICT PRESERVATION & NON-FABRICATION RULES:
+1. NEVER invent missing dates, coordinator names, participant counts, target audiences, professional bodies, or facts not present in the user's notes or existing manual fields. Leave unknown fields empty string "" or preserve existingData verbatim.
+2. Preserve all factual details and manually entered fields in existingData unless the user's notes explicitly provide missing fields to fill in or ask to polish grammar/formatting.
+3. NEVER select or modify Outcome Mapping (CO1-CO4 to PO1-PSO3) cells — leave Outcome Mapping strictly untouched.
+4. Return ONLY valid JSON with this exact schema:
+{
+  "title": "<event title from notes/existing or ''>",
+  "eventType": "<event type e.g. Workshop / Hackathon / Seminar if stated or existing>",
+  "dates": "<date(s) if stated or existing>",
+  "organizedBy": "<preserve existing 'CSE-STIC, Department of CSE' unless notes specify>",
+  "targetAudience": "<if stated or existing>",
+  "coordinators": "<if stated or existing>",
+  "professionalBodies": "<if stated or existing>",
+  "briefReportParagraphs": ["<clean, grammatically polished formal paragraphs describing what happened strictly from the notes>"],
+  "permissionLetterParagraphs": ["<optional formal permission letter text ONLY if permission letter details appear in notes; otherwise empty []>"],
+  "feedbackParagraphs": ["<optional feedback summary text ONLY if feedback details appear in notes; otherwise empty []>"],
+  "aiSummaryNote": "<short 1-2 line summary of improvements applied>"
+}`;
+
+      const userPrompt = [
+        `Existing Manual Template Fields (preserve all entered facts):\n${JSON.stringify({
+          title: existingData.title || '',
+          eventType: existingData.eventType || '',
+          dates: existingData.dates || '',
+          organizedBy: existingData.organizedBy || 'CSE-STIC, Department of CSE',
+          targetAudience: existingData.targetAudience || '',
+          coordinators: existingData.coordinators || '',
+          professionalBodies: existingData.professionalBodies || '',
+          hasBriefReportText: Boolean(existingData.briefReportHtml && String(existingData.briefReportHtml).replace(/<[^>]+>/g, '').trim())
+        }, null, 2)}`,
+        selectedCount > 0 ? `User Selected Outcome Mapping (read-only context):\n${outcomeSummary.join('\n')}` : '',
+        attachedImages.length > 0 ? `User attached ${attachedImages.length} image(s): ${attachedImages.map((im) => im.name).join(', ')}` : '',
+        `User Rough Notes:\n${notes || '(No text notes; format brief caption notes for attached images)'}`
+      ].filter(Boolean).join('\n\n');
+
+      let ai;
+      try {
+        ai = await callChatGpt({
+          systemPrompt,
+          userPrompt,
+          imageInputs: attachedImages,
+          jsonMode: true,
+          maxTokens: 1800,
+          temperature: 0.25
+        });
+      } catch (aiErr) {
+        if (aiErr.code !== 'AI_UNAVAILABLE') throw aiErr;
+        const rawParas = notes
+          .split(/\r?\n+/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        ai = {
+          title: existingData.title || '',
+          eventType: existingData.eventType || '',
+          dates: existingData.dates || '',
+          organizedBy: existingData.organizedBy || 'CSE-STIC, Department of CSE',
+          targetAudience: existingData.targetAudience || '',
+          coordinators: existingData.coordinators || '',
+          professionalBodies: existingData.professionalBodies || '',
+          briefReportParagraphs: rawParas.length > 0
+            ? rawParas
+            : (attachedImages.length > 0 ? ['Visual documentation and event highlights attached below.'] : []),
+          permissionLetterParagraphs: [],
+          feedbackParagraphs: [],
+          aiSummaryNote: 'Formatted your notes and images cleanly into the STIC Event Report Template.'
+        };
+      }
+
+      cleanupRequestFiles(req);
+
+      const toParagraphsHtml = (arr) =>
+        (Array.isArray(arr) ? arr : [])
+          .filter((p) => String(p || '').trim())
+          .map((p) => `<p style="text-align: justify;">${escapeXml(String(p).trim())}</p>`)
+          .join('');
+
+      const imagesHtml = attachedImages
+        .map(
+          (im) =>
+            `<div class="doc-inline-img-wrap" data-align="center" style="width: 68%;" contenteditable="false"><img src="${im.dataUrl}" alt="${escapeXml(im.caption)}" style="width: 100%; height: auto; display: block;" /></div>`
+        )
+        .join('');
+
+      return res.json({
+        success: true,
+        message: 'Stic AI populated the Event Report Template cleanly.',
+        data: {
+          title: existingData.title || ai.title || '',
+          eventType: existingData.eventType || ai.eventType || '',
+          dates: existingData.dates || ai.dates || '',
+          organizedBy: existingData.organizedBy || ai.organizedBy || 'CSE-STIC, Department of CSE',
+          targetAudience: existingData.targetAudience || ai.targetAudience || '',
+          coordinators: existingData.coordinators || ai.coordinators || '',
+          professionalBodies: existingData.professionalBodies || ai.professionalBodies || '',
+          briefAppendHtml: `${toParagraphsHtml(ai.briefReportParagraphs)}${imagesHtml}`,
+          permissionAppendHtml: toParagraphsHtml(ai.permissionLetterParagraphs),
+          feedbackAppendHtml: toParagraphsHtml(ai.feedbackParagraphs),
+          aiSummaryNote: ai.aiSummaryNote || 'Formatted cleanly without altering facts or Outcome Mapping.'
+        }
+      });
+    } catch (err) {
+      cleanupRequestFiles(req);
+      console.error('[AI FILL EVENT REPORT ERROR]', err);
+      return res.status(err.status || 500).json({
+        success: false,
+        message: err.message || 'Stic AI failed to populate template.'
+      });
+    }
+  }
+);
+
+// POST /api/ai/export-event-report — Compile faithful A4 PDF or editable Word (.docx)
+router.post('/export-event-report', requireAuth, async (req, res) => {
+  try {
+    const { reportData = {}, format = 'pdf', outcomeMapping = null } = req.body || {};
+    const cleanFormat = String(format || 'pdf').toLowerCase() === 'docx' ? 'docx' : 'pdf';
+    const mergedData = {
+      ...reportData,
+      outcomeMapping: normalizeOutcomeMapping(outcomeMapping || reportData.outcomeMapping)
+    };
+
+    const outputBuffer =
+      cleanFormat === 'pdf'
+        ? await buildEventReportPdfBuffer(mergedData)
+        : buildEventReportDocxBuffer(mergedData);
+
+    const safeBase = String(mergedData.title || 'STIC_Event_Report')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 48) || 'STIC_Event_Report';
+    const filename = `${safeBase}_${Date.now()}.${cleanFormat}`;
+    const downloadUrl = await saveBufferFile(outputBuffer, filename, 'generated');
+
+    logActivity(req, {
+      department: 'Content & Documentation',
+      action: 'Generated',
+      change: `Exported 4-Page Event Report "${mergedData.title || 'STIC Event Report'}" (${cleanFormat.toUpperCase()})`
+    });
+
+    return res.json({
+      success: true,
+      message: `Event Report ${cleanFormat.toUpperCase()} ready!`,
+      data: {
+        title: mergedData.title || 'STIC Event Report',
+        file_name: filename,
+        file_size: outputBuffer.length,
+        file_type: cleanFormat,
+        download_url: downloadUrl
+      }
+    });
+  } catch (err) {
+    console.error('[EXPORT EVENT REPORT ERROR]', err);
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to export Event Report.'
+    });
   }
 });
 

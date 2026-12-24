@@ -56,29 +56,29 @@ const FRAG_SHADER = `
     vec2 r = vec2(fbm(p * 2.1 + 1.4 * q + vec2(1.7, 9.2) + t * 0.4 + pointerRipple), fbm(p * 2.1 + 1.4 * q + vec2(8.3, 2.8) - t * 0.35));
     float f = fbm(p * 1.55 + r * 1.15);
 
-    // Distinct flowing diagonal liquid ribbon bands (~65% pearl/silver, ~35% sculpted orange ribbons)
-    float ribbon1 = smoothstep(0.56, 0.88, sin((p.x * 2.0 + p.y * 1.25 + r.x * 2.2 + t * 0.65)) * 0.5 + 0.5);
-    float ribbon2 = smoothstep(0.42, 0.78, cos((p.x * 1.5 - p.y * 1.9 + r.y * 2.1 - t * 0.5)) * 0.5 + 0.5);
-    float caustic = pow(smoothstep(0.52, 0.90, f), 2.4);
+    // Silk-smooth flowing diagonal liquid ribbon bands (~68% pearl/silver, ~32% sculpted orange waves)
+    float ribbon1 = smoothstep(0.52, 0.92, sin((p.x * 1.85 + p.y * 1.15 + r.x * 2.0 + t * 0.6)) * 0.5 + 0.5);
+    float ribbon2 = smoothstep(0.38, 0.82, cos((p.x * 1.35 - p.y * 1.75 + r.y * 1.9 - t * 0.45)) * 0.5 + 0.5);
+    float caustic = pow(smoothstep(0.48, 0.92, f), 2.2);
 
-    vec3 pearl = mix(vec3(0.985, 0.988, 0.996), vec3(0.89, 0.91, 0.945), smoothstep(0.15, 0.85, f));
-    vec3 silver = vec3(0.81, 0.84, 0.89);
+    vec3 pearl = mix(vec3(0.986, 0.988, 0.994), vec3(0.905, 0.922, 0.955), smoothstep(0.15, 0.85, f));
+    vec3 silver = vec3(0.835, 0.86, 0.91);
     vec3 vibrantOrange = vec3(0.918, 0.345, 0.047); // #ea580c
-    vec3 warmAmber = vec3(0.988, 0.59, 0.28);
+    vec3 warmAmber = vec3(0.985, 0.62, 0.33);
 
-    vec3 lightCol = mix(pearl, silver, ribbon2 * 0.62);
-    lightCol = mix(lightCol, warmAmber, ribbon1 * 0.52);
-    lightCol = mix(lightCol, vibrantOrange, smoothstep(0.68, 0.96, ribbon1 * 0.88 + caustic * 0.25) * 0.82);
-    lightCol += vec3(1.0, 0.995, 0.98) * pow(caustic, 1.5) * 0.22;
-    lightCol += vec3(1.0, 0.90, 0.82) * pointerRipple * 0.85;
+    vec3 lightCol = mix(pearl, silver, ribbon2 * 0.54);
+    lightCol = mix(lightCol, warmAmber, ribbon1 * 0.46);
+    lightCol = mix(lightCol, vibrantOrange, smoothstep(0.62, 0.96, ribbon1 * 0.82 + caustic * 0.28) * 0.72);
+    lightCol += vec3(1.0, 0.995, 0.985) * pow(caustic, 1.4) * 0.2;
+    lightCol += vec3(1.0, 0.92, 0.84) * pointerRipple * 0.72;
 
-    // Dark mode obsidian titanium + liquid silver + glowing orange glass waves
-    vec3 obsidian = mix(vec3(0.04, 0.047, 0.07), vec3(0.12, 0.135, 0.18), smoothstep(0.2, 0.85, f));
-    vec3 darkSilver = vec3(0.32, 0.35, 0.43);
-    vec3 darkCol = mix(obsidian, darkSilver, ribbon2 * 0.45);
-    darkCol = mix(darkCol, vibrantOrange * 0.95, ribbon1 * 0.58);
-    darkCol = mix(darkCol, warmAmber, smoothstep(0.68, 0.98, ribbon1 + caustic * 0.4) * 0.52);
-    darkCol += vec3(1.0, 0.55, 0.25) * pointerRipple * 0.7;
+    // Dark mode obsidian titanium + liquid silver + warm glowing orange glass waves
+    vec3 obsidian = mix(vec3(0.042, 0.048, 0.072), vec3(0.115, 0.13, 0.175), smoothstep(0.2, 0.85, f));
+    vec3 darkSilver = vec3(0.30, 0.33, 0.41);
+    vec3 darkCol = mix(obsidian, darkSilver, ribbon2 * 0.42);
+    darkCol = mix(darkCol, vibrantOrange * 0.92, ribbon1 * 0.52);
+    darkCol = mix(darkCol, warmAmber, smoothstep(0.64, 0.98, ribbon1 + caustic * 0.38) * 0.46);
+    darkCol += vec3(1.0, 0.58, 0.28) * pointerRipple * 0.65;
 
     vec3 finalCol = mix(lightCol, darkCol, u_dark);
     gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);

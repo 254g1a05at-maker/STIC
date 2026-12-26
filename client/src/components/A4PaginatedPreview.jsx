@@ -7,23 +7,27 @@ import {
 } from '../../../shared/eventReportPaginator.mjs';
 import OutcomeMappingTable from './OutcomeMappingTable';
 
-export function SritMastheadHeader() {
+export function SritMastheadHeader({ templateMeta = null } = {}) {
+  const line1 = templateMeta?.collegeNameLine1 || 'Srinivasa Ramanujan';
+  const line2 = templateMeta?.collegeNameLine2 || 'Institute of Technology';
+  const accreditation = templateMeta?.accreditationLine || 'AUTONOMOUS  |  NBA  |  NAAC "A" GRADE';
+  const clubCode = templateMeta?.clubCode || 'CSE-STIC';
+  const clubFull = templateMeta?.clubFull || 'Sustainable Technology & Innovation Club';
+
   return (
     <div className="a4-master-header">
       <div className="a4-srit-masthead">
         <img src="/srit_logo_exact_light.png" alt="SRIT Crest Logo" className="a4-srit-crest-logo" />
         <div className="a4-srit-title-stack">
-          <div className="a4-srit-college-name">Srinivasa Ramanujan</div>
-          <div className="a4-srit-college-subname">Institute of Technology</div>
-          <div className="a4-srit-sub-auto">
-            AUTONOMOUS<span className="is-sep">|</span>NBA<span className="is-sep">|</span>NAAC &ldquo;A&rdquo; GRADE
-          </div>
+          <div className="a4-srit-college-name">{line1}</div>
+          <div className="a4-srit-college-subname">{line2}</div>
+          <div className="a4-srit-sub-auto">{accreditation}</div>
         </div>
       </div>
       <div className="a4-club-subline">
-        <span className="a4-club-code">CSE-STIC</span>
+        <span className="a4-club-code">{clubCode}</span>
         <span className="a4-club-pipe">|</span>
-        <span className="a4-club-full">Sustainable Technology &amp; Innovation Club</span>
+        <span className="a4-club-full">{clubFull}</span>
       </div>
       <div className="a4-header-rule" />
     </div>
@@ -77,7 +81,7 @@ export default function A4PaginatedPreview({
             data-testid={`preview-a4-page-${pg.pageNumber}`}
             data-section-key={pg.sectionKey}
           >
-            <SritMastheadHeader />
+            <SritMastheadHeader templateMeta={reportData?.templateMeta} />
 
             <div
               className="a4-paginated-body"

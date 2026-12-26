@@ -13,6 +13,7 @@ import {
   AlignRight,
   AlignJustify,
   List,
+  ListOrdered,
   ImagePlus,
   ZoomIn,
   ZoomOut,
@@ -38,6 +39,10 @@ import {
   Files,
   Search,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  Unlock,
   Check
 } from 'lucide-react';
 import { api } from '../api';
@@ -64,10 +69,42 @@ export default function EventReportTemplateEditor({
   outcomeMapping,
   onOutcomeMappingChange,
   showToast,
-  onSavedToProgramDocs
+  onSavedToProgramDocs,
+  externalReportData = null,
+  onExternalReportDataChange = null,
+  externalSyncVersion = 0,
+  initialEditLevel = 'content',
+  canEditTemplate = true,
+  hideRightAiNotesPanel = false,
+  onSaveAsTemplateCopy = null
 }) {
-  const [reportData, setReportData] = useState(() => createDefaultEventReportData());
+  const isControlled = Boolean(externalReportData && typeof onExternalReportDataChange === 'function');
+  const [internalReportData, setInternalReportData] = useState(() => createDefaultEventReportData());
+  const reportData = isControlled ? normalizeEventReportData(externalReportData) : internalReportData;
+  const setReportData = (updater) => {
+    if (isControlled) {
+      const next = typeof updater === 'function' ? updater(reportData) : updater;
+      onExternalReportDataChange(normalizeEventReportData(next));
+    } else {
+      setInternalReportData((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        return normalizeEventReportData(next);
+      });
+    }
+  };
+
   const [syncVersion, setSyncVersion] = useState(0);
+  useEffect(() => {
+    if (externalSyncVersion > 0) {
+      setSyncVersion((v) => v + 1);
+    }
+  }, [externalSyncVersion]);
+
+  const [editLevel, setEditLevel] = useState(initialEditLevel === 'template' ? 'template' : 'content'); // 'content' | 'template'
+  useEffect(() => {
+    setEditLevel(initialEditLevel === 'template' ? 'template' : 'content');
+  }, [initialEditLevel]);
+
   const [selectedProgramId, setSelectedProgramId] = useState('');
   const [activeDraftId, setActiveDraftId] = useState(null);
   const [drafts, setDrafts] = useState([]);
@@ -80,7 +117,13 @@ export default function EventReportTemplateEditor({
   const [pageViewMode, setPageViewMode] = useState('all'); // 'all' | 'single'
   const [studioMode, setStudioMode] = useState('edit'); // 'edit' | 'preview'
   const [isExpanded, setIsExpanded] = useState(false);
+  const [fontFamily, setFontFamily] = useState('Times New Roman');
   const [fontSizePt, setFontSizePt] = useState('11.5pt');
+  const [textColor, setTextColor] = useState('#0f172a');
+  const [lineSpacing, setLineSpacing] = useState('1.5');
+  const [savingTemplateCopy, setSavingTemplateCopy] = useState(false);
+  const [isSaveTemplateModalOpen, setIsSaveTemplateModalOpen] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [exportingFormat, setExportingFormat] = useState('');
   const [lastExportResult, setLastExportResult] = useState(null);
@@ -181,6 +224,76 @@ export default function EventReportTemplateEditor({
     setReportData((prev) => ({ ...prev, [field]: val }));
     setDirty(true);
     setAutoSaveState('Unsaved changes');
+  };
+
+  const updateTemplateMetaField = (pathKey, val) => {
+    setReportData((prev) => {
+      const nextMeta = { ...(prev.templateMeta || {}) };
+      if (pathKey.startsWith('sectionTitles.')) {
+        const subKey = pathKey.split('.')[1];
+        nextMeta.sectionTitles = { ...(nextMeta.sectionTitles || {}), [subKey]: val };
+      } else if (pathKey.startsWith('fieldLabels.')) {
+        const subKey = pathKey.split('.')[1];
+        nextMeta.fieldLabels = { ...(nextMeta.fieldLabels || {}), [subKey]: val };
+      } else {
+        nextMeta[pathKey] = val;
+      }
+      return { ...prev, templateMeta: nextMeta };
+    });
+    setDirty(true);
+    setAutoSaveState('Unsaved changes');
+  };
+
+  const handleSaveSeparateTemplateCopy = async (e) => {
+    e?.preventDefault?.();
+    const cleanName = String(newTemplateName || '').trim();
+    if (!cleanName) {
+      if (showToast) showToast('error', 'Template Name Required', 'Enter a name for the new template copy.');
+      return;
+    }
+    try {
+      setSavingTemplateCopy(true);
+      const savedVariantConfig = {
+        kind: 'srit_template_variant',
+        templateMeta: {
+          ...(reportData.templateMeta || {}),
+          templateId: `variant-${Date.now()}`,
+          templateName: cleanName,
+          isMasterProtected: false
+        },
+        organizedBy: reportData.organizedBy || 'CSE-STIC, Department of CSE',
+        outcomes: Array.isArray(reportData.outcomes) ? [...reportData.outcomes] : [],
+        coordinatorSignature: reportData.coordinatorSignature || 'Event Coordinator',
+        hodSignature: reportData.hodSignature || 'Head of the Department'
+      };
+      const payload = {
+        name: cleanName,
+        type: 'SRIT Template Variant',
+        design_layout: 'srit_official_6page',
+        header_title: savedVariantConfig.templateMeta.sectionTitles?.report || 'Event Report',
+        header_subtitle: `${savedVariantConfig.templateMeta.clubCode || 'CSE-STIC'} | ${savedVariantConfig.templateMeta.clubFull || 'Sustainable Technology & Innovation Club'}`,
+        default_matter: JSON.stringify(savedVariantConfig),
+        signature_name: savedVariantConfig.coordinatorSignature,
+        signature_title: savedVariantConfig.hodSignature
+      };
+      const res = await api.createTemplate(payload);
+      if (typeof onSaveAsTemplateCopy === 'function') {
+        await onSaveAsTemplateCopy(res?.data || payload);
+      }
+      setIsSaveTemplateModalOpen(false);
+      setNewTemplateName('');
+      if (showToast) {
+        showToast(
+          'success',
+          'Template Saved Separately',
+          `Saved "${cleanName}" without modifying the protected Official SRIT Master (Copy of REPORT_STIC.pdf).`
+        );
+      }
+    } catch (err) {
+      if (showToast) showToast('error', 'Save Template Failed', err.message || 'Could not save template copy.');
+    } finally {
+      setSavingTemplateCopy(false);
+    }
   };
 
   const updateOutcomeLine = (idx, val) => {
@@ -589,13 +702,32 @@ export default function EventReportTemplateEditor({
     }
   };
 
+  const applyFontFamily = (fontName) => {
+    setFontFamily(fontName);
+    execFormat('fontName', fontName);
+  };
+
+  const applyTextColor = (colorHex) => {
+    setTextColor(colorHex);
+    execFormat('foreColor', colorHex);
+  };
+
+  const applyLineSpacingVal = (spacingVal) => {
+    setLineSpacing(spacingVal);
+    if (activeEditorRef.current?.applyLineSpacing) {
+      activeEditorRef.current.applyLineSpacing(spacingVal);
+    } else if (showToast) {
+      showToast('info', 'Select a Paragraph First', 'Click inside Brief Report, Permission Letter, Flyer, or Feedback Form to change line spacing.');
+    }
+  };
+
   const applyFontSize = (ptLabel) => {
     setFontSizePt(ptLabel);
     const active = activeEditorRef.current;
     if (!active?.el) return;
     active.el.focus();
     try {
-      const map = { '10pt': '2', '11.5pt': '3', '12.5pt': '3', '14pt': '4', '16pt': '5', '18pt': '6' };
+      const map = { '9pt': '1', '10pt': '2', '11pt': '3', '11.5pt': '3', '12pt': '3', '12.5pt': '3', '14pt': '4', '16pt': '5', '18pt': '6', '20pt': '6' };
       document.execCommand('fontSize', false, map[ptLabel] || '3');
       // Convert legacy <font size="..."> tags into exact pt CSS spans for uniform PDF & Word export
       const fontEls = active.el.querySelectorAll('font[size]');
@@ -983,6 +1115,61 @@ export default function EventReportTemplateEditor({
               <Bot size={14} />
               <span>Stic AI Auto-Fill</span>
             </button>
+
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px',
+                borderRadius: '10px',
+                background: 'rgba(15,23,42,0.06)',
+                border: '1px solid rgba(15,23,42,0.1)'
+              }}
+              role="group"
+              aria-label="Document Editing Level"
+            >
+              <button
+                type="button"
+                className={`btn btn-sm ${editLevel === 'content' ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '4px 10px', fontSize: '0.75rem', border: 'none' }}
+                onClick={() => setEditLevel('content')}
+                data-testid="edit-level-content-btn"
+                title="Edit report fields, brief report, images, captions & mapping (Master Template protected)"
+              >
+                <Lock size={12} />
+                <span>Content Editing</span>
+              </button>
+              {canEditTemplate && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${editLevel === 'template' ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ padding: '4px 10px', fontSize: '0.75rem', border: 'none' }}
+                  onClick={() => setEditLevel('template')}
+                  data-testid="edit-level-template-btn"
+                  title="Authorized Template Editing: modify section labels, headings & defaults and save as a new template copy"
+                >
+                  <Unlock size={12} />
+                  <span>Template Editing</span>
+                </button>
+              )}
+            </div>
+
+            {editLevel === 'template' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setNewTemplateName(`${reportData.templateMeta?.templateName || 'SRIT Event Report'} (Custom Copy)`);
+                  setIsSaveTemplateModalOpen(true);
+                }}
+                data-testid="save-as-new-template-btn"
+                title="Save modified template separately without overwriting the Official SRIT Master"
+              >
+                <Save size={14} />
+                <span>Save as New Template</span>
+              </button>
+            )}
           </div>
 
           <div className="template-ribbon-actions">
@@ -1178,19 +1365,62 @@ export default function EventReportTemplateEditor({
           </div>
         )}
 
-        {/* Row 2: Rich Formatting Ribbon + Page Jump + Zoom */}
-        <div className="template-format-bar">
+        {/* Template Protection Banner when in Template Editing Mode */}
+        {editLevel === 'template' && (
+          <div
+            data-testid="template-protection-banner"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              flexWrap: 'wrap',
+              padding: '7px 12px',
+              borderRadius: '10px',
+              background: 'rgba(234, 88, 12, 0.1)',
+              border: '1px solid rgba(234, 88, 12, 0.28)',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              color: '#9a3412'
+            }}
+          >
+            <span>
+              Template Editing Mode: Edit section headings, institutional sublines, field labels &amp; default outcomes.
+              The Official SRIT Master (Copy of REPORT_STIC.pdf) remains protected — use &ldquo;Save as New Template&rdquo; to store a separate reusable copy.
+            </span>
+          </div>
+        )}
+
+        {/* Row 2: Complete Word-Style Formatting Toolbar + Page Controls + Zoom */}
+        <div className="template-format-bar" data-testid="document-editing-toolbar">
           <div className="template-format-tools">
-            <button type="button" className="fmt-btn" onClick={() => execFormat('undo')} title="Undo"><Undo2 size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => execFormat('redo')} title="Redo"><Redo2 size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('undo')} title="Undo" data-testid="fmt-undo"><Undo2 size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('redo')} title="Redo" data-testid="fmt-redo"><Redo2 size={14} /></button>
             <span className="fmt-sep" />
-            <button type="button" className="fmt-btn" onClick={() => handleClipboardAction('cut')} title="Cut"><Scissors size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => handleClipboardAction('copy')} title="Copy"><Copy size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => handleClipboardAction('paste')} title="Paste"><ClipboardPaste size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => handleClipboardAction('cut')} title="Cut" data-testid="fmt-cut"><Scissors size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => handleClipboardAction('copy')} title="Copy" data-testid="fmt-copy"><Copy size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => handleClipboardAction('paste')} title="Paste" data-testid="fmt-paste"><ClipboardPaste size={14} /></button>
             <span className="fmt-sep" />
-            <button type="button" className="fmt-btn" onClick={() => execFormat('bold')} title="Bold"><Bold size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => execFormat('italic')} title="Italic"><Italic size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => execFormat('underline')} title="Underline"><Underline size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('bold')} title="Bold" data-testid="fmt-bold"><Bold size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('italic')} title="Italic" data-testid="fmt-italic"><Italic size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('underline')} title="Underline" data-testid="fmt-underline"><Underline size={14} /></button>
+
+            <select
+              className="fmt-select"
+              value={fontFamily}
+              onChange={(e) => applyFontFamily(e.target.value)}
+              title="Font Family"
+              aria-label="Font Family"
+              data-testid="fmt-font-family"
+            >
+              <option value="Times New Roman">Times New Roman</option>
+              <option value="Georgia">Georgia</option>
+              <option value="Calibri">Calibri</option>
+              <option value="Arial">Arial</option>
+              <option value="Inter">Inter</option>
+              <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+              <option value="Courier New">Courier New</option>
+            </select>
 
             <select
               className="fmt-select"
@@ -1198,22 +1428,60 @@ export default function EventReportTemplateEditor({
               onChange={(e) => applyFontSize(e.target.value)}
               title="Font Size"
               aria-label="Font Size"
+              data-testid="fmt-font-size"
             >
+              <option value="9pt">9 pt</option>
               <option value="10pt">10 pt</option>
+              <option value="11pt">11 pt</option>
               <option value="11.5pt">11.5 pt</option>
+              <option value="12pt">12 pt</option>
               <option value="12.5pt">12.5 pt</option>
               <option value="14pt">14 pt</option>
               <option value="16pt">16 pt</option>
               <option value="18pt">18 pt</option>
+              <option value="20pt">20 pt</option>
             </select>
 
+            <label
+              className="fmt-btn"
+              title="Text Color"
+              style={{ cursor: 'pointer', gap: '4px', padding: '0 6px' }}
+              data-testid="fmt-text-color"
+            >
+              <span style={{ fontWeight: 800, fontSize: '0.78rem', textDecoration: `underline 2.5px ${textColor}` }}>A</span>
+              <input
+                type="color"
+                value={textColor}
+                onChange={(e) => applyTextColor(e.target.value)}
+                aria-label="Text Color"
+                style={{ width: '16px', height: '16px', border: 'none', padding: 0, background: 'transparent', cursor: 'pointer' }}
+              />
+            </label>
+
             <span className="fmt-sep" />
-            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyLeft')} title="Align Left"><AlignLeft size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyCenter')} title="Align Center"><AlignCenter size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyRight')} title="Align Right"><AlignRight size={14} /></button>
-            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyFull')} title="Justify"><AlignJustify size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyLeft')} title="Align Left" data-testid="fmt-align-left"><AlignLeft size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyCenter')} title="Align Center" data-testid="fmt-align-center"><AlignCenter size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyRight')} title="Align Right" data-testid="fmt-align-right"><AlignRight size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('justifyFull')} title="Justify" data-testid="fmt-align-justify"><AlignJustify size={14} /></button>
             <span className="fmt-sep" />
-            <button type="button" className="fmt-btn" onClick={() => execFormat('insertUnorderedList')} title="Bullet List"><List size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('insertUnorderedList')} title="Bullet List" data-testid="fmt-bullets"><List size={14} /></button>
+            <button type="button" className="fmt-btn" onClick={() => execFormat('insertOrderedList')} title="Numbered List" data-testid="fmt-numbering"><ListOrdered size={14} /></button>
+
+            <select
+              className="fmt-select"
+              value={lineSpacing}
+              onChange={(e) => applyLineSpacingVal(e.target.value)}
+              title="Line Spacing"
+              aria-label="Line Spacing"
+              data-testid="fmt-line-spacing"
+            >
+              <option value="1.0">Spacing 1.0</option>
+              <option value="1.15">Spacing 1.15</option>
+              <option value="1.4">Spacing 1.4</option>
+              <option value="1.5">Spacing 1.5</option>
+              <option value="1.75">Spacing 1.75</option>
+              <option value="2.0">Spacing 2.0</option>
+            </select>
 
             <button
               type="button"
@@ -1244,7 +1512,20 @@ export default function EventReportTemplateEditor({
           </div>
 
           <div className="template-nav-zoom">
-            <div className="template-page-pills">
+            <div className="template-page-pills" data-testid="fmt-page-controls">
+              <button
+                type="button"
+                className="fmt-btn"
+                onClick={() => {
+                  setStudioMode('edit');
+                  scrollToPage(Math.max(1, activePageNav - 1));
+                }}
+                disabled={activePageNav <= 1}
+                title="Previous Page"
+                aria-label="Previous Page"
+              >
+                <ChevronLeft size={14} />
+              </button>
               <button
                 type="button"
                 className={`page-jump-btn ${pageViewMode === 'single' ? 'is-active' : ''}`}
@@ -1278,6 +1559,19 @@ export default function EventReportTemplateEditor({
                   {pg.label}
                 </button>
               ))}
+              <button
+                type="button"
+                className="fmt-btn"
+                onClick={() => {
+                  setStudioMode('edit');
+                  scrollToPage(Math.min(6, activePageNav + 1));
+                }}
+                disabled={activePageNav >= 6}
+                title="Next Page"
+                aria-label="Next Page"
+              >
+                <ChevronRight size={14} />
+              </button>
             </div>
 
             <div className="template-zoom-ctrl">
@@ -1330,12 +1624,50 @@ export default function EventReportTemplateEditor({
             className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 1 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-1"
           >
-            <SritMastheadHeader />
-            <h2 className="a4-page-heading">Event Report</h2>
+            <SritMastheadHeader templateMeta={reportData.templateMeta} />
+            {editLevel === 'template' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '8px' }}>
+                  <input
+                    type="text"
+                    className="a4-meta-input"
+                    value={reportData.templateMeta?.clubCode || 'CSE-STIC'}
+                    onChange={(e) => updateTemplateMetaField('clubCode', e.target.value)}
+                    placeholder="Club Code"
+                  />
+                  <input
+                    type="text"
+                    className="a4-meta-input"
+                    value={reportData.templateMeta?.clubFull || 'Sustainable Technology & Innovation Club'}
+                    onChange={(e) => updateTemplateMetaField('clubFull', e.target.value)}
+                    placeholder="Club Full Name"
+                  />
+                </div>
+                <input
+                  type="text"
+                  className="a4-page-heading"
+                  style={{ width: '100%', border: '1px dashed #ea580c', background: 'rgba(234,88,12,0.04)', textAlign: 'center' }}
+                  value={reportData.templateMeta?.sectionTitles?.report || 'Event Report'}
+                  onChange={(e) => updateTemplateMetaField('sectionTitles.report', e.target.value)}
+                />
+              </div>
+            ) : (
+              <h2 className="a4-page-heading">{reportData.templateMeta?.sectionTitles?.report || 'Event Report'}</h2>
+            )}
 
             <div className="a4-meta-grid">
               <div className="a4-meta-row is-title-row">
-                <label className="a4-meta-label is-bold">Event Title</label>
+                {editLevel === 'template' ? (
+                  <input
+                    type="text"
+                    className="a4-meta-label is-bold"
+                    style={{ border: '1px dashed #ea580c', padding: '1px 4px', background: 'rgba(234,88,12,0.04)' }}
+                    value={reportData.templateMeta?.fieldLabels?.title || 'Event Title'}
+                    onChange={(e) => updateTemplateMetaField('fieldLabels.title', e.target.value)}
+                  />
+                ) : (
+                  <label className="a4-meta-label is-bold">{reportData.templateMeta?.fieldLabels?.title || 'Event Title'}</label>
+                )}
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1348,7 +1680,7 @@ export default function EventReportTemplateEditor({
               </div>
 
               <div className="a4-meta-row">
-                <label className="a4-meta-label">1.&nbsp;&nbsp;&nbsp;Event Type</label>
+                <label className="a4-meta-label">{reportData.templateMeta?.fieldLabels?.eventType || '1. Event Type'}</label>
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1361,7 +1693,7 @@ export default function EventReportTemplateEditor({
               </div>
 
               <div className="a4-meta-row">
-                <label className="a4-meta-label">2.&nbsp;&nbsp;&nbsp;Date(s)</label>
+                <label className="a4-meta-label">{reportData.templateMeta?.fieldLabels?.dates || '2. Date(s)'}</label>
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1374,7 +1706,7 @@ export default function EventReportTemplateEditor({
               </div>
 
               <div className="a4-meta-row">
-                <label className="a4-meta-label">3.&nbsp;&nbsp;&nbsp;Organized by</label>
+                <label className="a4-meta-label">{reportData.templateMeta?.fieldLabels?.organizedBy || '3. Organized by'}</label>
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1386,7 +1718,7 @@ export default function EventReportTemplateEditor({
               </div>
 
               <div className="a4-meta-row">
-                <label className="a4-meta-label">4.&nbsp;&nbsp;&nbsp;Target Audience</label>
+                <label className="a4-meta-label">{reportData.templateMeta?.fieldLabels?.targetAudience || '4. Target Audience'}</label>
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1399,7 +1731,7 @@ export default function EventReportTemplateEditor({
               </div>
 
               <div className="a4-meta-row">
-                <label className="a4-meta-label">5.&nbsp;&nbsp;&nbsp;Event Coordinator(s)</label>
+                <label className="a4-meta-label">{reportData.templateMeta?.fieldLabels?.coordinators || '5. Event Coordinator(s)'}</label>
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1412,7 +1744,7 @@ export default function EventReportTemplateEditor({
               </div>
 
               <div className="a4-meta-row">
-                <label className="a4-meta-label">6.&nbsp;&nbsp;&nbsp;Professional Bodies</label>
+                <label className="a4-meta-label">{reportData.templateMeta?.fieldLabels?.professionalBodies || '6. Professional Bodies'}</label>
                 <span className="a4-meta-colon">:</span>
                 <input
                   type="text"
@@ -1426,7 +1758,17 @@ export default function EventReportTemplateEditor({
             </div>
 
             <div className="a4-brief-heading-row">
-              <div className="a4-brief-heading">Brief Report on the Event</div>
+              {editLevel === 'template' ? (
+                <input
+                  type="text"
+                  className="a4-brief-heading"
+                  style={{ border: '1px dashed #ea580c', background: 'rgba(234,88,12,0.04)', padding: '2px 6px' }}
+                  value={reportData.templateMeta?.sectionTitles?.briefReport || 'Brief Report on the Event'}
+                  onChange={(e) => updateTemplateMetaField('sectionTitles.briefReport', e.target.value)}
+                />
+              ) : (
+                <div className="a4-brief-heading">{reportData.templateMeta?.sectionTitles?.briefReport || 'Brief Report on the Event'}</div>
+              )}
               <div className="a4-brief-rule" />
             </div>
             <RichA4EditorBlock
@@ -1451,7 +1793,7 @@ export default function EventReportTemplateEditor({
             className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 2 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-2"
           >
-            <SritMastheadHeader />
+            <SritMastheadHeader templateMeta={reportData.templateMeta} />
             <h2 className="a4-page-heading">CSE-STIC Outcomes</h2>
 
             <ul className="a4-outcomes-list">
@@ -1484,7 +1826,7 @@ export default function EventReportTemplateEditor({
             className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 3 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-3"
           >
-            <SritMastheadHeader />
+            <SritMastheadHeader templateMeta={reportData.templateMeta} />
             <h2 className="a4-page-heading">Permission Letter</h2>
 
             <RichA4EditorBlock
@@ -1509,7 +1851,7 @@ export default function EventReportTemplateEditor({
             className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 4 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-4"
           >
-            <SritMastheadHeader />
+            <SritMastheadHeader templateMeta={reportData.templateMeta} />
             <h2 className="a4-page-heading">Event Flyer</h2>
 
             <RichA4EditorBlock
@@ -1534,7 +1876,7 @@ export default function EventReportTemplateEditor({
             className={`a4-sheet ${pageViewMode === 'single' && activePageNav !== 5 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-5"
           >
-            <SritMastheadHeader />
+            <SritMastheadHeader templateMeta={reportData.templateMeta} />
             <h2 className="a4-page-heading">Pictures of Event</h2>
 
             {/* Upload / Drag & Drop / Ctrl+V Multi-Image Zone (hidden in Preview/PDF) */}
@@ -1652,7 +1994,7 @@ export default function EventReportTemplateEditor({
             className={`a4-sheet a4-sheet-page6 ${pageViewMode === 'single' && activePageNav !== 6 ? 'is-hidden-page' : ''}`}
             data-testid="a4-page-6"
           >
-            <SritMastheadHeader />
+            <SritMastheadHeader templateMeta={reportData.templateMeta} />
             <h2 className="a4-page-heading">Feedback Form</h2>
 
             <div className="a4-page6-body">
@@ -1694,33 +2036,96 @@ export default function EventReportTemplateEditor({
       </div>
 
       {/* RIGHT-SIDE STICKY PANEL (DESKTOP) / COLLAPSIBLE DRAWER (MOBILE) */}
-      <SticEventNotesPanel
-        notes={eventNotesText}
-        onNotesChange={(val) => {
-          setEventNotesText(val);
-          setNotesSaveStatusMsg('');
-        }}
-        onSaveNotes={handleSaveEventNotes}
-        savingNotes={savingEventNotes}
-        saveStatusMsg={notesSaveStatusMsg}
-        lastSavedAt={notesLastSavedAt}
-        onRequestGenerate={handleRequestGenerateBriefReport}
-        onConfirmReplace={executeBriefReportGeneration}
-        onCancelReplace={() => setShowReplaceBriefConfirm(false)}
-        showReplaceConfirm={showReplaceBriefConfirm}
-        generating={generatingBrief}
-        progressState={briefProgress}
-        onRegenerate={executeBriefReportGeneration}
-        onUndo={handleUndoBriefReport}
-        canUndo={undoBriefStack.length > 0}
-        hasGeneratedOnce={hasGeneratedBriefOnce}
-        lastWordCount={lastGeneratedWordCount}
-        conflicts={briefConflicts}
-        errorMsg={briefErrorMsg}
-        isMobileDrawerOpen={isMobileNotesOpen}
-        onToggleMobileDrawer={() => setIsMobileNotesOpen((o) => !o)}
-      />
+      {!hideRightAiNotesPanel && (
+        <SticEventNotesPanel
+          notes={eventNotesText}
+          onNotesChange={(val) => {
+            setEventNotesText(val);
+            setNotesSaveStatusMsg('');
+          }}
+          onSaveNotes={handleSaveEventNotes}
+          savingNotes={savingEventNotes}
+          saveStatusMsg={notesSaveStatusMsg}
+          lastSavedAt={notesLastSavedAt}
+          onRequestGenerate={handleRequestGenerateBriefReport}
+          onConfirmReplace={executeBriefReportGeneration}
+          onCancelReplace={() => setShowReplaceBriefConfirm(false)}
+          showReplaceConfirm={showReplaceBriefConfirm}
+          generating={generatingBrief}
+          progressState={briefProgress}
+          onRegenerate={executeBriefReportGeneration}
+          onUndo={handleUndoBriefReport}
+          canUndo={undoBriefStack.length > 0}
+          hasGeneratedOnce={hasGeneratedBriefOnce}
+          lastWordCount={lastGeneratedWordCount}
+          conflicts={briefConflicts}
+          errorMsg={briefErrorMsg}
+          isMobileDrawerOpen={isMobileNotesOpen}
+          onToggleMobileDrawer={() => setIsMobileNotesOpen((o) => !o)}
+        />
+      )}
       </div>
+
+      {/* ==================== SAVE AS NEW TEMPLATE MODAL (PROTECTED MASTER) ==================== */}
+      {isSaveTemplateModalOpen && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1450 }}
+          data-testid="save-new-template-modal"
+          onClick={() => !savingTemplateCopy && setIsSaveTemplateModalOpen(false)}
+        >
+          <div className="modal-card" style={{ maxWidth: '460px', width: '92vw' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ margin: 0, fontSize: '1.02rem' }}>Save Modified Template Copy</h3>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setIsSaveTemplateModalOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveSeparateTemplateCopy}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  The Official SRIT Master Template (<strong>Copy of REPORT_STIC.pdf</strong>) stays protected. Your modified headings, field labels, and default outcomes will be stored as a separate reusable template.
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontWeight: 600 }}>New Template Name *</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-control"
+                    data-testid="new-template-name-input"
+                    value={newTemplateName}
+                    onChange={(e) => setNewTemplateName(e.target.value)}
+                    placeholder="e.g. CSE Hackathon SRIT Report Variant"
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={savingTemplateCopy}
+                  onClick={() => setIsSaveTemplateModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={savingTemplateCopy}
+                  data-testid="confirm-save-template-copy-btn"
+                >
+                  <Save size={14} />
+                  <span>{savingTemplateCopy ? 'Saving...' : 'Save Template Copy'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ==================== PREVIEW DOCUMENT / GENERATED REPORT MODAL ==================== */}
       {isPreviewOpen && (

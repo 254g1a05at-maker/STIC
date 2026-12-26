@@ -242,6 +242,40 @@ export default function RichA4EditorBlock({
     emitHtml();
   };
 
+  const applyLineSpacing = (spacingVal) => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+    const clean = String(spacingVal || '1.5');
+    const sel = window.getSelection();
+    const range =
+      sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : savedRangeRef.current && el.contains(savedRangeRef.current.commonAncestorContainer)
+        ? savedRangeRef.current
+        : null;
+
+    let appliedToSelection = false;
+    if (range) {
+      let node = range.commonAncestorContainer;
+      if (node.nodeType === 3) node = node.parentElement;
+      const blockEl = node?.closest?.('p, div, li, blockquote, h1, h2, h3, h4');
+      if (blockEl && el.contains(blockEl) && blockEl !== el) {
+        blockEl.style.lineHeight = clean;
+        appliedToSelection = true;
+      }
+    }
+    if (!appliedToSelection) {
+      const children = el.querySelectorAll('p, div:not(.doc-inline-img-wrap), li');
+      if (children.length > 0) {
+        children.forEach((child) => { child.style.lineHeight = clean; });
+      } else {
+        el.style.lineHeight = clean;
+      }
+    }
+    emitHtml();
+  };
+
   const notifyActive = () => {
     captureSelection();
     if (typeof onActiveEditor === 'function') {
@@ -251,6 +285,7 @@ export default function RichA4EditorBlock({
         getRange: () => savedRangeRef.current,
         insertImages: insertImageAtCursor,
         insertTable: insertTableAtCursor,
+        applyLineSpacing,
         syncHtml: emitHtml
       });
     }

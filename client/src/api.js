@@ -2113,9 +2113,41 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
+  deleteTemplate: (id) =>
+    request(`/documents/templates/${id}`, {
+      method: 'DELETE'
+    }),
+  fetchMasterTemplatePdfBlobUrl: async () => {
+    const token = authState.getToken();
+    const res = await fetch(`${API_BASE}/documents/master-template-pdf`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) throw new Error('Could not load Copy of REPORT_STIC.pdf');
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+  downloadMasterTemplatePdf: () =>
+    api.downloadBinaryFile(`${API_BASE}/documents/master-template-pdf?download=1`, 'Copy of REPORT_STIC.pdf', {
+      expectPdf: true
+    }),
   // Custom User Uploaded Templates
   getCustomTemplates: () => request('/documents/custom-templates'),
   getCustomTemplate: (id) => request(`/documents/custom-templates/${id}`),
+  fetchCustomTemplateBlobUrl: async (id) => {
+    const token = authState.getToken();
+    const res = await fetch(`${API_BASE}/documents/custom-templates/${id}/open`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) throw new Error('Could not open custom template file.');
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+  downloadCustomTemplateById: (tpl) => {
+    const fileName = tpl?.original_filename || `${tpl?.name || 'template'}.${tpl?.file_type || 'docx'}`;
+    return api.downloadBinaryFile(`${API_BASE}/documents/custom-templates/${tpl.id}/open?download=1`, fileName, {
+      expectPdf: String(tpl?.file_type || '').toLowerCase() === 'pdf'
+    });
+  },
   uploadCustomTemplate: (formData) =>
     request('/documents/custom-templates/upload', {
       method: 'POST',

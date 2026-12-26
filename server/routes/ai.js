@@ -3062,6 +3062,7 @@ Return STRICT JSON ONLY:
 
       const nextReportData = {
         ...existingReportData,
+        templateMeta: existingReportData.templateMeta || null,
         title: String(aiOut?.title || existingReportData.title || '').trim(),
         eventType: String(aiOut?.eventType || existingReportData.eventType || '').trim(),
         dates: String(aiOut?.dates || existingReportData.dates || '').trim(),
@@ -3136,8 +3137,11 @@ Return STRICT JSON ONLY:
         success: true,
         data: {
           assistantReply:
-            aiOut?.assistantReply ||
-            'I have prepared your event report using the original SRIT Event Report Template.',
+            stripHtmlPlainText(
+              String(aiOut?.assistantReply || '')
+                .replace(/<\/(p|div|li|h\d)>/gi, '\n')
+                .replace(/<br\s*\/?>/gi, '\n')
+            ) || 'I have prepared your event report using the original SRIT Event Report Template.',
           missingFields: Array.isArray(aiOut?.missingFields) ? aiOut.missingFields.filter(Boolean) : [],
           placementsSummary,
           reportData: nextReportData,

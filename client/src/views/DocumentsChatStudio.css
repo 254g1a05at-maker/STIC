@@ -642,6 +642,85 @@
   cursor: not-allowed;
 }
 
+/* Active Template Strip in STIC AI */
+.stic-chatgpt-docs-module .docs-active-template-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 15px;
+  border-radius: 12px;
+  background: rgba(234, 88, 12, 0.06);
+  border: 1px solid rgba(234, 88, 12, 0.22);
+  font-size: 0.8rem;
+}
+
+.stic-chatgpt-docs-module .docs-clean-chat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.stic-chatgpt-docs-module .docs-clean-chat-body p {
+  margin: 0;
+}
+
+.stic-chatgpt-docs-module .docs-clean-chat-body ul,
+.stic-chatgpt-docs-module .docs-clean-chat-body ol {
+  margin: 2px 0;
+  padding-left: 20px;
+}
+
+/* Templates Section */
+.stic-chatgpt-docs-module .docs-templates-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.stic-chatgpt-docs-module .docs-master-template-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding: 20px 22px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ffffff 0%, #fff7ed 100%);
+  border: 1.5px solid rgba(234, 88, 12, 0.34);
+  box-shadow: 0 10px 28px -12px rgba(234, 88, 12, 0.22);
+}
+
+[data-theme="dark"] .stic-chatgpt-docs-module .docs-master-template-card {
+  background: linear-gradient(135deg, #161822 0%, #221712 100%);
+  border-color: rgba(251, 146, 60, 0.42);
+}
+
+.stic-chatgpt-docs-module .docs-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.stic-chatgpt-docs-module .docs-template-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] .stic-chatgpt-docs-module .docs-template-card {
+  background: #14161e;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
 @media (max-width: 767px) {
   .stic-chatgpt-docs-module .docs-chat-shell {
     height: auto;
@@ -656,5 +735,8 @@
   }
   .stic-chatgpt-docs-module .docs-msg-bubble {
     max-width: 95%;
+  }
+  .stic-chatgpt-docs-module .docs-master-template-card {
+    grid-template-columns: 1fr;
   }
 }

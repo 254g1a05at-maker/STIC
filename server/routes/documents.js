@@ -169,6 +169,31 @@ function generateDocumentFromTemplate(filePath, ext, inputs = {}, freeformMatter
 }
 
 // ==========================================
+// OFFICIAL UPLOADED SRIT MASTER TEMPLATE PDF
+// ==========================================
+
+const MASTER_SRIT_TEMPLATE_PDF = path.join(__dirname, '..', 'assets', 'Copy_of_REPORT_STIC.pdf');
+
+// GET /api/documents/master-template-pdf
+router.get('/master-template-pdf', requireAuth, async (req, res) => {
+  try {
+    if (!fs.existsSync(MASTER_SRIT_TEMPLATE_PDF)) {
+      return res.status(404).json({ success: false, message: 'Official SRIT Master Template PDF not found.' });
+    }
+    const buf = fs.readFileSync(MASTER_SRIT_TEMPLATE_PDF);
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', String(buf.length));
+    res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename="Copy of REPORT_STIC.pdf"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(buf);
+  } catch (err) {
+    console.error('[MASTER TEMPLATE PDF ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to load Official SRIT Master Template PDF.' });
+  }
+});
+
+// ==========================================
 // CUSTOM UPLOADED TEMPLATES ENDPOINTS
 // ==========================================
 
@@ -199,6 +224,32 @@ router.get('/custom-templates/:id', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[CUSTOM TEMPLATE SINGLE GET ERROR]', err);
     return res.status(500).json({ success: false, message: 'Failed to retrieve custom template.' });
+  }
+});
+
+// GET /api/documents/custom-templates/:id/open
+router.get('/custom-templates/:id/open', requireAuth, async (req, res) => {
+  try {
+    const template = await db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(req.params.id);
+    if (!template) {
+      return res.status(404).json({ success: false, message: 'Custom template not found.' });
+    }
+    const diskPath = await resolveTemplateDiskPath(template);
+    if (!diskPath || !fs.existsSync(diskPath)) {
+      return res.status(404).json({ success: false, message: 'Custom template file not found on storage.' });
+    }
+    const buf = fs.readFileSync(diskPath);
+    const mimeType = getMimeType(template.file_type || template.original_filename);
+    const safeName = (template.original_filename || `${template.name}.${template.file_type}`).replace(/[^a-zA-Z0-9._ -]/g, '_');
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Length', String(buf.length));
+    res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(buf);
+  } catch (err) {
+    console.error('[CUSTOM TEMPLATE OPEN ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to open custom template file.' });
   }
 });
 
@@ -587,6 +638,9 @@ router.delete('/templates/:id', requireAuth, async (req, res) => {
     const existing = await db.prepare('SELECT * FROM document_templates WHERE id = ?').get(templateId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Template not found.' });
+    }
+    if (Number(existing.is_default) === 1) {
+      return res.status(403).json({ success: false, message: 'Protected default template cannot be deleted.' });
     }
 
     await db.prepare('DELETE FROM document_templates WHERE id = ?').run(templateId);

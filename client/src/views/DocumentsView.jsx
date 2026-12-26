@@ -23,6 +23,9 @@ import {
   Edit3,
   Search,
   ChevronDown,
+  ShieldCheck,
+  LayoutTemplate,
+  Lock,
   Check
 } from 'lucide-react';
 import { api } from '../api';
@@ -30,6 +33,7 @@ import A4PaginatedPreview from '../components/A4PaginatedPreview';
 import EventReportTemplateEditor from '../components/EventReportTemplateEditor';
 import { paginateEventReport } from '../../../shared/eventReportPaginator.mjs';
 import {
+  DEFAULT_TEMPLATE_META,
   createDefaultEventReportData,
   normalizeEventReportData
 } from '../utils/eventReportTemplateDefaults';
@@ -38,6 +42,72 @@ import {
   normalizeOutcomeMapping
 } from '../utils/outcomeMapping';
 import './DocumentsChatStudio.css';
+
+/**
+ * Safely converts plain text or rich HTML (such as "<p style=...>") into clean React elements
+ * without exposing raw HTML tags to the user or using unsafe innerHTML injection.
+ */
+function renderCleanChatContent(rawText) {
+  const input = String(rawText || '').trim();
+  if (!input) return null;
+  const hasHtmlTags = /<\/?(?:p|div|br|strong|b|em|i|u|ul|ol|li|h[1-6]|span|blockquote|code)\b[^>]*>/i.test(input);
+  if (!hasHtmlTags) {
+    return <div style={{ whiteSpace: 'pre-wrap' }}>{input}</div>;
+  }
+
+  try {
+    const parser = new DOMParser();
+    const parsedDoc = parser.parseFromString(input, 'text/html');
+    const convertNode = (node, keyPrefix) => {
+      if (node.nodeType === 3) {
+        return node.textContent;
+      }
+      if (node.nodeType !== 1) return null;
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'iframe') return null;
+
+      const children = Array.from(node.childNodes)
+        .map((c, idx) => convertNode(c, `${keyPrefix}-${idx}`))
+        .filter((x) => x !== null && x !== '');
+
+      if (tag === 'br') return <br key={keyPrefix} />;
+      if (tag === 'strong' || tag === 'b') return <strong key={keyPrefix}>{children}</strong>;
+      if (tag === 'em' || tag === 'i') return <em key={keyPrefix}>{children}</em>;
+      if (tag === 'u') return <u key={keyPrefix}>{children}</u>;
+      if (tag === 'code') return <code key={keyPrefix}>{children}</code>;
+      if (tag === 'ul') return <ul key={keyPrefix}>{children}</ul>;
+      if (tag === 'ol') return <ol key={keyPrefix}>{children}</ol>;
+      if (tag === 'li') return <li key={keyPrefix}>{children}</li>;
+      if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+        return (
+          <div key={keyPrefix} style={{ fontWeight: 700, marginTop: '4px' }}>
+            {children}
+          </div>
+        );
+      }
+      if (tag === 'p' || tag === 'div' || tag === 'blockquote') {
+        return children.length > 0 ? <p key={keyPrefix}>{children}</p> : null;
+      }
+      return <React.Fragment key={keyPrefix}>{children}</React.Fragment>;
+    };
+
+    const rendered = Array.from(parsedDoc.body.childNodes)
+      .map((n, i) => convertNode(n, `nd-${i}`))
+      .filter(Boolean);
+
+    if (rendered.length === 0) {
+      return <div>{parsedDoc.body.textContent || ''}</div>;
+    }
+    return <div className="docs-clean-chat-body">{rendered}</div>;
+  } catch {
+    const plainFallback = input
+      .replace(/<\/(p|div|li|h\d)>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+    return <div style={{ whiteSpace: 'pre-wrap' }}>{plainFallback}</div>;
+  }
+}
 
 export default function DocumentsView({
   showToast,
@@ -65,11 +135,15 @@ export default function DocumentsView({
     return () => { mounted = false; };
   }, []);
 
-  // View Switcher within Content & Documentation: 'stic-ai' | 'program-docs'
+  // View Switcher within Content & Documentation: 'stic-ai' | 'templates' | 'program-docs'
   const [activeTab, setActiveTab] = useState('stic-ai');
 
-  // Active Event Report Session State (Original SRIT Event Report Template)
+  // Active Event Report Session State (Original SRIT Event Report Template by default)
   const [reportData, setReportData] = useState(() => createDefaultEventReportData());
+  const [editorSyncVersion, setEditorSyncVersion] = useState(0);
+  const [editorInitialLevel, setEditorInitialLevel] = useState('content');
+  const [needsRecompile, setNeedsRecompile] = useState(false);
+
   const [localOutcomeMapping, setLocalOutcomeMapping] = useState(() => createEmptyOutcomeMapping());
   const outcomeMapping = propOutcomeMapping
     ? normalizeOutcomeMapping(propOutcomeMapping)
@@ -77,12 +151,29 @@ export default function DocumentsView({
 
   const setOutcomeMapping = (next) => {
     const clean = normalizeOutcomeMapping(next);
+    setNeedsRecompile(true);
     if (typeof onOutcomeMappingChange === 'function') {
       onOutcomeMappingChange(clean);
     } else {
       setLocalOutcomeMapping(clean);
     }
   };
+
+  // Templates Management State (Official Copy of REPORT_STIC.pdf + Saved Variants + Custom Uploads)
+  const [savedTemplates, setSavedTemplates] = useState([]);
+  const [customTemplates, setCustomTemplates] = useState([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [activeTemplateId, setActiveTemplateId] = useState('srit-official-master');
+  const [activeTemplateLabel, setActiveTemplateLabel] = useState('SRIT Event Report Template (Official Master)');
+  const [isMasterPreviewOpen, setIsMasterPreviewOpen] = useState(false);
+  const [masterPreviewMode, setMasterPreviewMode] = useState('pdf'); // 'pdf' | 'interactive'
+  const [masterPdfBlobUrl, setMasterPdfBlobUrl] = useState('');
+  const [masterPdfLoading, setMasterPdfLoading] = useState(false);
+  const [isTemplateUploadOpen, setIsTemplateUploadOpen] = useState(false);
+  const [tplUploadForm, setTplUploadForm] = useState({ name: '', category: 'SRIT Custom Template', description: '', file: null });
+  const [tplUploading, setTplUploading] = useState(false);
+  const [previewCustomTpl, setPreviewCustomTpl] = useState(null);
+  const [previewCustomTplUrl, setPreviewCustomTplUrl] = useState('');
 
   // Conversation & Composer State
   const [chatMessages, setChatMessages] = useState([]);
@@ -179,12 +270,27 @@ export default function DocumentsView({
     }
   };
 
+  const fetchAllTemplates = async () => {
+    try {
+      setTemplatesLoading(true);
+      const [tplRes, customRes] = await Promise.all([
+        api.getTemplates().catch(() => ({ data: [] })),
+        api.getCustomTemplates().catch(() => ({ data: [] }))
+      ]);
+      setSavedTemplates(Array.isArray(tplRes?.data) ? tplRes.data : []);
+      setCustomTemplates(Array.isArray(customRes?.data) ? customRes.data : []);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchProgramDocuments();
   }, [selectedProgramFilter]);
 
   useEffect(() => {
     fetchDrafts();
+    fetchAllTemplates();
   }, []);
 
   useEffect(() => {
@@ -383,10 +489,12 @@ export default function DocumentsView({
 
       if (d.reportData) {
         setReportData(normalizeEventReportData(d.reportData));
+        setEditorSyncVersion((v) => v + 1);
       }
       if (d.compiledPdf) setCompiledPdf(d.compiledPdf);
       if (d.compiledDocx) setCompiledDocx(d.compiledDocx);
       if (d.transferSignature) setTransferSignature(d.transferSignature);
+      setNeedsRecompile(false);
 
       const aiMsg = {
         id: `ai-${Date.now()}`,
@@ -500,9 +608,168 @@ export default function DocumentsView({
     }
   };
 
+  const handleEditorReportChange = (nextData) => {
+    setReportData(normalizeEventReportData(nextData));
+    setNeedsRecompile(true);
+    setCompiledPdf(null);
+    setCompiledDocx(null);
+  };
+
+  const openDocumentEditor = (level = 'content') => {
+    setEditorInitialLevel(level === 'template' ? 'template' : 'content');
+    setEditorSyncVersion((v) => v + 1);
+    setIsPreviewOpen(false);
+    setIsEditTemplateOpen(true);
+  };
+
+  const handleOpenMasterTemplatePreview = async (mode = 'pdf') => {
+    setMasterPreviewMode(mode);
+    setIsMasterPreviewOpen(true);
+    if (!masterPdfBlobUrl) {
+      try {
+        setMasterPdfLoading(true);
+        const url = await api.fetchMasterTemplatePdfBlobUrl();
+        blobUrlsRef.current.push(url);
+        setMasterPdfBlobUrl(url);
+      } catch (err) {
+        showToast('error', 'Preview Error', err.message || 'Could not load Copy of REPORT_STIC.pdf');
+      } finally {
+        setMasterPdfLoading(false);
+      }
+    }
+  };
+
+  const handleSelectMasterTemplate = ({ openEditor = false, editLevel = 'content' } = {}) => {
+    setActiveTemplateId('srit-official-master');
+    setActiveTemplateLabel('SRIT Event Report Template (Official Master)');
+    setReportData((prev) => ({
+      ...prev,
+      templateMeta: {
+        ...DEFAULT_TEMPLATE_META,
+        sectionTitles: { ...DEFAULT_TEMPLATE_META.sectionTitles },
+        fieldLabels: { ...DEFAULT_TEMPLATE_META.fieldLabels }
+      }
+    }));
+    setEditorSyncVersion((v) => v + 1);
+    setNeedsRecompile(true);
+    if (openEditor) {
+      openDocumentEditor(editLevel);
+    } else {
+      setActiveTab('stic-ai');
+      showToast('success', 'SRIT Master Template Selected', 'Copy of REPORT_STIC.pdf (6 pages) is active for your report.');
+    }
+  };
+
+  const handleUseSavedTemplateVariant = (tpl, { openEditor = false, editLevel = 'content' } = {}) => {
+    let parsedVariant = null;
+    if (tpl?.default_matter) {
+      try {
+        parsedVariant = JSON.parse(tpl.default_matter);
+      } catch {
+        parsedVariant = null;
+      }
+    }
+    setActiveTemplateId(`variant-${tpl.id}`);
+    setActiveTemplateLabel(tpl.name);
+    if (parsedVariant?.kind === 'srit_template_variant' && parsedVariant.templateMeta) {
+      setReportData((prev) => ({
+        ...prev,
+        templateMeta: {
+          ...DEFAULT_TEMPLATE_META,
+          ...parsedVariant.templateMeta,
+          templateName: tpl.name,
+          isMasterProtected: false
+        },
+        organizedBy: prev.organizedBy || parsedVariant.organizedBy || 'CSE-STIC, Department of CSE',
+        outcomes: Array.isArray(parsedVariant.outcomes) && parsedVariant.outcomes.length > 0 ? parsedVariant.outcomes : prev.outcomes
+      }));
+    } else {
+      setReportData((prev) => ({
+        ...prev,
+        templateMeta: {
+          ...DEFAULT_TEMPLATE_META,
+          templateId: `tpl-${tpl.id}`,
+          templateName: tpl.name,
+          isMasterProtected: false,
+          sectionTitles: {
+            ...DEFAULT_TEMPLATE_META.sectionTitles,
+            report: tpl.header_title || 'Event Report'
+          }
+        }
+      }));
+    }
+    setEditorSyncVersion((v) => v + 1);
+    setNeedsRecompile(true);
+    if (openEditor) {
+      openDocumentEditor(editLevel);
+    } else {
+      setActiveTab('stic-ai');
+      showToast('success', 'Template Applied', `Using "${tpl.name}" for report generation.`);
+    }
+  };
+
+  const handleUploadCustomTemplate = async (e) => {
+    e.preventDefault();
+    if (!tplUploadForm.file) {
+      showToast('error', 'Template File Required', 'Choose a PDF, DOCX, or PPTX template file.');
+      return;
+    }
+    try {
+      setTplUploading(true);
+      const fd = new FormData();
+      if (tplUploadForm.name.trim()) fd.append('name', tplUploadForm.name.trim());
+      fd.append('category', tplUploadForm.category || 'SRIT Custom Template');
+      if (tplUploadForm.description.trim()) fd.append('description', tplUploadForm.description.trim());
+      fd.append('file', tplUploadForm.file);
+      await api.uploadCustomTemplate(fd);
+      showToast('success', 'Template Uploaded', 'Saved and ready for reuse in Templates.');
+      setIsTemplateUploadOpen(false);
+      setTplUploadForm({ name: '', category: 'SRIT Custom Template', description: '', file: null });
+      await fetchAllTemplates();
+    } catch (err) {
+      showToast('error', 'Template Upload Failed', err.message || 'Could not upload template.');
+    } finally {
+      setTplUploading(false);
+    }
+  };
+
+  const handleDeleteSavedTemplate = async (id, isCustomFile = false) => {
+    try {
+      if (isCustomFile) {
+        await api.deleteCustomTemplate(id);
+      } else {
+        await api.deleteTemplate(id);
+      }
+      await fetchAllTemplates();
+      showToast('info', 'Template Deleted', 'Removed custom template.');
+    } catch (err) {
+      showToast('error', 'Delete Failed', err.message || 'Could not delete template.');
+    }
+  };
+
+  const handleOpenCustomTemplateFile = async (tpl) => {
+    try {
+      const url = await api.fetchCustomTemplateBlobUrl(tpl.id);
+      blobUrlsRef.current.push(url);
+      setPreviewCustomTpl(tpl);
+      setPreviewCustomTplUrl(url);
+    } catch (err) {
+      showToast('error', 'Preview Unavailable', err.message || 'Could not open template file.');
+    }
+  };
+
   const handleNewChat = () => {
     setActiveDraftId(null);
-    setReportData(createDefaultEventReportData());
+    const fresh = createDefaultEventReportData();
+    if (reportData?.templateMeta) {
+      fresh.templateMeta = {
+        ...reportData.templateMeta,
+        sectionTitles: { ...reportData.templateMeta.sectionTitles },
+        fieldLabels: { ...reportData.templateMeta.fieldLabels }
+      };
+    }
+    setReportData(fresh);
+    setEditorSyncVersion((v) => v + 1);
     setOutcomeMapping(createEmptyOutcomeMapping());
     setChatMessages([]);
     setComposerText('');
@@ -511,7 +778,30 @@ export default function DocumentsView({
     setCompiledPdf(null);
     setCompiledDocx(null);
     setTransferSignature('');
-    showToast('info', 'New Report Session', 'Started a clean SRIT Event Report conversation.');
+    setNeedsRecompile(false);
+    setActiveTab('stic-ai');
+    showToast('info', 'New Report Session', `Started a clean report with "${activeTemplateLabel}".`);
+  };
+
+  // Compile exact PDF/DOCX cleanly on demand (respects manual Document Editor changes)
+  const ensureCompiledExport = async (fmt) => {
+    const cleanFmt = fmt === 'docx' ? 'docx' : 'pdf';
+    const cached = cleanFmt === 'pdf' ? compiledPdf : compiledDocx;
+    if (!needsRecompile && cached && (cached.api_download_url || cached.download_url)) {
+      return cached;
+    }
+    const res = await api.exportEventReport({
+      reportData: { ...reportData, outcomeMapping },
+      format: cleanFmt,
+      outcomeMapping,
+      desiredFileName: reportData.title || 'CSE-STIC Event Report'
+    });
+    const exported = res?.data;
+    if (!exported) throw new Error('Export failed.');
+    if (cleanFmt === 'pdf') setCompiledPdf(exported);
+    else setCompiledDocx(exported);
+    setNeedsRecompile(false);
+    return exported;
   };
 
   // Action 4: DOWNLOAD (PDF or Word .docx matching preview 1:1)
@@ -524,28 +814,7 @@ export default function DocumentsView({
 
     try {
       setDownloadingFmt(cleanFmt);
-      const cached = cleanFmt === 'pdf' ? compiledPdf : compiledDocx;
-      if (cached && (cached.api_download_url || cached.download_url)) {
-        await api.downloadBinaryFile(cached.api_download_url || cached.download_url, cached.file_name, {
-          fallbackUrl: cached.download_url,
-          expectPdf: cleanFmt === 'pdf'
-        });
-        showToast('success', `${cleanFmt.toUpperCase()} Downloaded`, `Saved ${cached.file_name} to your device.`);
-        return;
-      }
-
-      // Fallback compile exact template directly from current reportData if edited manually
-      const res = await api.exportEventReport({
-        reportData: { ...reportData, outcomeMapping },
-        format: cleanFmt,
-        outcomeMapping,
-        desiredFileName: reportData.title || 'CSE-STIC Event Report'
-      });
-      const exported = res?.data;
-      if (!exported) throw new Error('Export failed.');
-      if (cleanFmt === 'pdf') setCompiledPdf(exported);
-      else setCompiledDocx(exported);
-
+      const exported = await ensureCompiledExport(cleanFmt);
       await api.downloadBinaryFile(exported.api_download_url || exported.download_url, exported.file_name, {
         fallbackUrl: exported.download_url,
         expectPdf: cleanFmt === 'pdf'
@@ -560,11 +829,11 @@ export default function DocumentsView({
 
   // Action 5: TRANSFER TO PROGRAM DOCUMENT (Exact Completed Document Preservation)
   const handleOpenTransferModal = () => {
-    if (!compiledPdf) {
-      showToast('error', 'Generate Report First', 'Click Generate Report before transferring to Program Documents.');
+    if (!hasReportContent) {
+      showToast('error', 'Generate Report First', 'Generate or edit a report before transferring to Program Documents.');
       return;
     }
-    if (isAlreadyTransferred) {
+    if (isAlreadyTransferred && !needsRecompile) {
       showToast('info', 'Already Transferred', 'This exact completed report is already saved in Program Documents.');
       return;
     }
@@ -583,23 +852,25 @@ export default function DocumentsView({
       showToast('error', 'Select Program / Event', 'Please select the event under which this completed report should be stored.');
       return;
     }
-    if (!compiledPdf) return;
 
     try {
       setTransferring(true);
+      const exactPdf = await ensureCompiledExport('pdf');
       await api.transferReportToProgram({
         program_id: transferProgramId,
-        title: reportData.title || compiledPdf.title || 'CSE-STIC Event Report',
-        compiledPdf,
+        title: reportData.title || exactPdf.title || 'CSE-STIC Event Report',
+        compiledPdf: exactPdf,
         compiledDocx,
         reportData,
         outcomeMapping,
-        transferSignature
+        transferSignature: needsRecompile ? `${exactPdf.disk_file_name || exactPdf.file_name}` : transferSignature
       });
-      if (transferSignature) {
+      const sig = needsRecompile ? `${exactPdf.disk_file_name || exactPdf.file_name}` : transferSignature;
+      if (sig) {
+        setTransferSignature(sig);
         setTransferredSignatures((prev) => {
           const next = new Set(prev);
-          next.add(transferSignature);
+          next.add(sig);
           return next;
         });
       }
@@ -739,6 +1010,17 @@ export default function DocumentsView({
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'templates'}
+              className={`docs-switch-btn ${activeTab === 'templates' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('templates')}
+              data-testid="tab-templates"
+            >
+              <LayoutTemplate size={15} />
+              <span>Templates ({1 + savedTemplates.filter((t) => { try { return JSON.parse(t.default_matter || '{}').kind === 'srit_template_variant'; } catch { return false; } }).length + customTemplates.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'program-docs'}
               className={`docs-switch-btn ${activeTab === 'program-docs' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('program-docs')}
@@ -749,28 +1031,37 @@ export default function DocumentsView({
             </button>
           </div>
 
-          {activeTab === 'stic-ai' ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setIsDraftsModalOpen(true)}
-                data-testid="open-drafts-btn"
-              >
-                <History size={14} />
-                <span>Drafts ({draftsList.length})</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={handleNewChat}
-                data-testid="new-chat-btn"
-              >
-                <FilePlus2 size={14} />
-                <span>New Report</span>
-              </button>
-            </>
-          ) : (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setIsDraftsModalOpen(true)}
+            data-testid="open-drafts-btn"
+          >
+            <History size={14} />
+            <span>Drafts ({draftsList.length})</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={handleNewChat}
+            data-testid="new-chat-btn"
+          >
+            <FilePlus2 size={14} />
+            <span>New Report</span>
+          </button>
+
+          {activeTab === 'templates' && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setIsTemplateUploadOpen(true)}
+              data-testid="open-upload-template-btn"
+            >
+              <Upload size={14} />
+              <span>Upload Template</span>
+            </button>
+          )}
+          {activeTab === 'program-docs' && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -787,10 +1078,121 @@ export default function DocumentsView({
       </header>
 
       {/* ================================================================== */}
+      {/* FULL-FEATURED SRIT DOCUMENT EDITOR WORKSPACE (INLINE, NO OVERLAP)  */}
+      {/* ================================================================== */}
+      {isEditTemplateOpen ? (
+        <div
+          data-testid="document-editor-modal"
+          style={{
+            borderRadius: '18px',
+            background: 'var(--card-bg, #ffffff)',
+            border: '1px solid rgba(15, 23, 42, 0.12)',
+            boxShadow: '0 8px 28px -10px rgba(15, 23, 42, 0.12)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden'
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap',
+              padding: '12px 18px',
+              borderBottom: '1px solid rgba(15, 23, 42, 0.08)',
+              background: 'rgba(234, 88, 12, 0.04)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>SRIT Event Report Document Editor</h3>
+              <span className="badge badge-info" style={{ fontSize: '0.72rem' }}>
+                {activeTemplateLabel}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setIsEditTemplateOpen(false);
+                  setIsPreviewOpen(true);
+                }}
+              >
+                <Eye size={14} /> Apply &amp; Preview All Pages
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setIsEditTemplateOpen(false)}
+                data-testid="close-document-editor-btn"
+              >
+                <X size={14} /> Back to Workspace
+              </button>
+            </div>
+          </div>
+          <div style={{ padding: '14px', overflowX: 'auto' }}>
+            <EventReportTemplateEditor
+              allPrograms={programsList}
+              outcomeMapping={outcomeMapping}
+              onOutcomeMappingChange={setOutcomeMapping}
+              showToast={showToast}
+              onSavedToProgramDocs={fetchProgramDocuments}
+              externalReportData={reportData}
+              onExternalReportDataChange={handleEditorReportChange}
+              externalSyncVersion={editorSyncVersion}
+              initialEditLevel={editorInitialLevel}
+              canEditTemplate={true}
+              hideRightAiNotesPanel={true}
+              onSaveAsTemplateCopy={fetchAllTemplates}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* ================================================================== */}
       {/* 1. CHATGPT-STYLE EVENT REPORT GENERATION SYSTEM                    */}
       {/* ================================================================== */}
-      {activeTab === 'stic-ai' && (
+      {!isEditTemplateOpen && activeTab === 'stic-ai' && (
         <>
+          {/* ACTIVE SELECTED TEMPLATE BANNER + DIRECT EDITOR ENTRY */}
+          <div className="docs-active-template-strip no-print" data-testid="active-template-strip">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <ShieldCheck size={16} color="#ea580c" />
+              <span>
+                Active Template: <strong>{activeTemplateLabel}</strong>
+                {activeTemplateId === 'srit-official-master' ? ' · Copy of REPORT_STIC.pdf (6 Pages · Protected Master)' : ''}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => handleOpenMasterTemplatePreview('pdf')}
+                data-testid="strip-preview-master-btn"
+              >
+                <Eye size={13} /> View SRIT Template (6 Pages)
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setActiveTab('templates')}
+                data-testid="strip-change-template-btn"
+              >
+                <LayoutTemplate size={13} /> Switch Template
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => openDocumentEditor('content')}
+                data-testid="open-document-editor-btn"
+              >
+                <Edit3 size={13} /> Open Document Editor
+              </button>
+            </div>
+          </div>
+
           {/* ONLY FIVE ESSENTIAL DOCUMENT ACTIONS */}
           <div className="docs-five-actions-bar no-print" data-testid="five-essential-actions">
             <div className="docs-actions-group">
@@ -861,7 +1263,7 @@ export default function DocumentsView({
               type="button"
               className={`docs-transfer-btn ${isAlreadyTransferred ? 'is-done' : ''}`}
               onClick={handleOpenTransferModal}
-              disabled={!compiledPdf || transferring}
+              disabled={!hasReportContent || transferring}
               data-testid="action-transfer-btn"
             >
               {isAlreadyTransferred ? <CheckCircle2 size={15} /> : <FolderUp size={15} />}
@@ -921,7 +1323,7 @@ export default function DocumentsView({
                           <span>{msg.role === 'user' ? 'You' : 'STIC AI'}</span>
                           <span>{msg.ts}</span>
                         </div>
-                        <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
+                        {renderCleanChatContent(msg.text)}
 
                         {Array.isArray(msg.images) && msg.images.length > 0 && (
                           <div className="docs-msg-attachments-imgs">
@@ -963,8 +1365,16 @@ export default function DocumentsView({
                           </div>
                         )}
 
-                        {msg.role === 'assistant' && !msg.isError && compiledPdf && (
+                        {msg.role === 'assistant' && !msg.isError && hasReportContent && (
                           <div className="docs-msg-actions-row">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => openDocumentEditor('content')}
+                              data-testid="msg-open-editor-btn"
+                            >
+                              <Edit3 size={13} /> Edit Document
+                            </button>
                             <button
                               type="button"
                               className="btn btn-outline btn-sm"
@@ -1150,9 +1560,220 @@ export default function DocumentsView({
       )}
 
       {/* ================================================================== */}
-      {/* 2. PROGRAM DOCUMENTS ARCHIVE                                       */}
+      {/* 2. TEMPLATES SECTION (OFFICIAL COPY OF REPORT_STIC.PDF + CUSTOM)   */}
       {/* ================================================================== */}
-      {activeTab === 'program-docs' && (
+      {!isEditTemplateOpen && activeTab === 'templates' && (
+        <div className="docs-templates-workspace" data-testid="templates-section-view">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h3 style={{ fontSize: '1.12rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                Official SRIT Event Report &amp; Saved Templates
+              </h3>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '3px 0 0' }}>
+                Select a template for STIC AI, preview all 6 pages, customize derivative copies safely, or upload additional templates.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setIsTemplateUploadOpen(true)}
+              data-testid="templates-upload-btn"
+            >
+              <Upload size={14} /> Upload Additional Template
+            </button>
+          </div>
+
+          {/* OFFICIAL PROTECTED MASTER CARD — Copy of REPORT_STIC.pdf */}
+          <div className="docs-master-template-card" data-testid="master-template-card">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span
+                  className="badge"
+                  style={{
+                    background: '#ea580c',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.7rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                >
+                  <Lock size={11} /> Protected Official SRIT Master
+                </span>
+                <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>Default · 6 A4 Pages</span>
+                {activeTemplateId === 'srit-official-master' && (
+                  <span className="badge badge-success" style={{ fontSize: '0.7rem' }}>Selected Active</span>
+                )}
+              </div>
+
+              <h4 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                SRIT Event Report Template (Copy of REPORT_STIC.pdf)
+              </h4>
+              <div style={{ fontSize: '0.83rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Complete 6-page official Srinivasa Ramanujan Institute of Technology format:
+                <strong> 1. Event Report &amp; Brief Report</strong> · <strong>2. CSE-STIC Outcomes &amp; CO–PO/PSO Mapping</strong> ·{' '}
+                <strong>3. Permission Letter</strong> · <strong>4. Event Flyer</strong> · <strong>5. Pictures of Event (Fig 1.1–1.2+)</strong> ·{' '}
+                <strong>6. Feedback Form &amp; Signatures</strong>.
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => handleOpenMasterTemplatePreview('pdf')}
+                data-testid="preview-master-6pages-btn"
+              >
+                <Eye size={14} /> Preview All 6 Pages
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => handleSelectMasterTemplate({ openEditor: true, editLevel: 'template' })}
+                data-testid="open-master-template-editor-btn"
+              >
+                <Edit3 size={14} /> Template Editing Tools
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => api.downloadMasterTemplatePdf().catch((err) => showToast('error', 'Download Failed', err.message))}
+              >
+                <Download size={14} /> Copy of REPORT_STIC.pdf
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => handleSelectMasterTemplate({ openEditor: false })}
+                data-testid="use-master-template-btn"
+              >
+                <Sparkles size={14} /> Use for New Report
+              </button>
+            </div>
+          </div>
+
+          {/* SAVED SRIT VARIANTS & UPLOADED TEMPLATES */}
+          <div>
+            <h4 style={{ fontSize: '0.96rem', fontWeight: 700, margin: '0 0 10px', color: 'var(--text-main)' }}>
+              Saved &amp; Uploaded Templates
+            </h4>
+
+            {templatesLoading ? (
+              <div style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading templates...</div>
+            ) : (
+              <div className="docs-templates-grid">
+                {/* Saved SRIT Template Variants */}
+                {savedTemplates
+                  .filter((tpl) => {
+                    try {
+                      return JSON.parse(tpl.default_matter || '{}').kind === 'srit_template_variant';
+                    } catch {
+                      return false;
+                    }
+                  })
+                  .map((tpl) => {
+                    const isSelected = activeTemplateId === `variant-${tpl.id}`;
+                    return (
+                      <div key={`var-${tpl.id}`} className="docs-template-card" data-testid={`saved-variant-card-${tpl.id}`}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                            <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>SRIT Variant · Editable Copy</span>
+                            {isSelected && <span className="badge badge-success" style={{ fontSize: '0.68rem' }}>Selected</span>}
+                          </div>
+                          <strong style={{ fontSize: '0.95rem', display: 'block', marginBottom: '4px' }}>{tpl.name}</strong>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            {tpl.header_subtitle || 'Derived safely from Official SRIT Master'}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleUseSavedTemplateVariant(tpl, { openEditor: false })}
+                          >
+                            Use Template
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => handleUseSavedTemplateVariant(tpl, { openEditor: true, editLevel: 'template' })}
+                          >
+                            <Edit3 size={13} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => handleDeleteSavedTemplate(tpl.id, false)}
+                            title="Delete saved template copy"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                {/* User Uploaded Custom Templates (PDF, DOCX, PPTX) */}
+                {customTemplates.map((ct) => (
+                  <div key={`ct-${ct.id}`} className="docs-template-card" data-testid={`custom-template-card-${ct.id}`}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                        <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                          {String(ct.file_type || 'FILE').toUpperCase()} · {ct.category || 'Uploaded Template'}
+                        </span>
+                      </div>
+                      <strong style={{ fontSize: '0.95rem', display: 'block', marginBottom: '4px' }}>{ct.name}</strong>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                        {ct.original_filename}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => handleOpenCustomTemplateFile(ct)}
+                      >
+                        <Eye size={13} /> Preview
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => api.downloadCustomTemplateById(ct).catch((err) => showToast('error', 'Download Failed', err.message))}
+                      >
+                        <Download size={13} /> Download
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => handleDeleteSavedTemplate(ct.id, true)}
+                        title="Delete uploaded template"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {savedTemplates.filter((t) => {
+                  try { return JSON.parse(t.default_matter || '{}').kind === 'srit_template_variant'; } catch { return false; }
+                }).length === 0 && customTemplates.length === 0 && (
+                  <div className="docs-template-card" style={{ borderStyle: 'dashed', justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                      No custom templates uploaded yet. Click <strong>Upload Additional Template</strong> or save a customized copy in Template Editing mode.
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* 3. PROGRAM DOCUMENTS ARCHIVE                                       */}
+      {/* ================================================================== */}
+      {!isEditTemplateOpen && activeTab === 'program-docs' && (
         <div data-testid="program-documents-view">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
             <div>
@@ -1290,12 +1911,10 @@ export default function DocumentsView({
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setIsPreviewOpen(false);
-                    setIsEditTemplateOpen(true);
-                  }}
+                  onClick={() => openDocumentEditor('content')}
+                  data-testid="preview-open-editor-btn"
                 >
-                  <Edit3 size={14} /> Edit Template
+                  <Edit3 size={14} /> Open in Document Editor
                 </button>
                 <button
                   type="button"
@@ -1336,32 +1955,192 @@ export default function DocumentsView({
         </div>
       )}
 
-      {/* OPTIONAL MANUAL TEMPLATE FINE-GRAIN EDITOR MODAL */}
-      {isEditTemplateOpen && (
+      {/* OFFICIAL 6-PAGE SRIT MASTER TEMPLATE PREVIEW (COPY OF REPORT_STIC.PDF) */}
+      {isMasterPreviewOpen && (() => {
+        const blankFrameSvg =
+          'data:image/svg+xml;utf8,' +
+          encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="440"><rect x="2" y="2" width="796" height="436" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/><text x="400" y="225" font-family="Arial,sans-serif" font-size="18" fill="#64748b" text-anchor="middle">Event Photograph Frame</text></svg>'
+          );
+        const masterStructurePreviewData = {
+          ...createDefaultEventReportData(),
+          eventPictures: [
+            { id: 'bp-1', imageDataUrl: blankFrameSvg, width: 800, height: 440, caption: '' },
+            { id: 'bp-2', imageDataUrl: blankFrameSvg, width: 800, height: 440, caption: '' }
+          ]
+        };
+        return (
+        <div
+          className="modal-overlay a4-preview-overlay"
+          style={{ zIndex: 1380 }}
+          data-testid="master-template-preview-modal"
+          onClick={() => setIsMasterPreviewOpen(false)}
+        >
+          <div className="modal-card a4-preview-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header no-print">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <ShieldCheck size={20} color="#ea580c" />
+                <h3 style={{ margin: 0, fontSize: '1.02rem' }}>
+                  Copy of REPORT_STIC.pdf · Official SRIT Master Template (6 Pages)
+                </h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${masterPreviewMode === 'pdf' ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setMasterPreviewMode('pdf')}
+                >
+                  Original Uploaded PDF (6 Pages)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${masterPreviewMode === 'interactive' ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setMasterPreviewMode('interactive')}
+                >
+                  6-Page Template Structure
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setIsMasterPreviewOpen(false);
+                    handleSelectMasterTemplate({ openEditor: false });
+                  }}
+                >
+                  <Sparkles size={14} /> Use in STIC AI
+                </button>
+                <button type="button" className="btn-icon" onClick={() => setIsMasterPreviewOpen(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body a4-preview-body">
+              {masterPreviewMode === 'pdf' ? (
+                <div className="program-doc-a4-sheet" style={{ width: 'min(920px, 100%)' }}>
+                  {masterPdfLoading ? (
+                    <div style={{ padding: '60px', textAlign: 'center', color: '#475569' }}>Loading Copy of REPORT_STIC.pdf...</div>
+                  ) : masterPdfBlobUrl ? (
+                    <iframe
+                      src={masterPdfBlobUrl}
+                      title="Copy of REPORT_STIC.pdf"
+                      style={{ width: '100%', height: '78vh', border: 'none', background: '#ffffff', display: 'block' }}
+                    />
+                  ) : (
+                    <div style={{ padding: '40px', textAlign: 'center', color: '#475569' }}>Unable to load PDF stream.</div>
+                  )}
+                </div>
+              ) : (
+                <div className="a4-preview-pages">
+                  <A4PaginatedPreview
+                    reportData={masterStructurePreviewData}
+                    outcomeMapping={createEmptyOutcomeMapping()}
+                    zoom={0.95}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* UPLOAD ADDITIONAL TEMPLATE MODAL */}
+      {isTemplateUploadOpen && (
         <div
           className="modal-overlay"
-          style={{ zIndex: 1350 }}
-          onClick={() => setIsEditTemplateOpen(false)}
+          style={{ zIndex: 1400 }}
+          data-testid="upload-template-modal"
+          onClick={() => !tplUploading && setIsTemplateUploadOpen(false)}
         >
-          <div
-            className="modal-card"
-            style={{ width: '96vw', maxWidth: '1320px', maxHeight: '94vh', display: 'flex', flexDirection: 'column' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="modal-card" style={{ maxWidth: '500px', width: '92vw' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 style={{ margin: 0 }}>SRIT Event Report Template Editor</h3>
-              <button type="button" className="btn-icon" onClick={() => setIsEditTemplateOpen(false)}>
+              <h3 style={{ margin: 0 }}>Upload Additional Template</h3>
+              <button type="button" className="btn-icon" onClick={() => !tplUploading && setIsTemplateUploadOpen(false)}>
                 <X size={16} />
               </button>
             </div>
-            <div className="modal-body" style={{ overflowY: 'auto', padding: '14px' }}>
-              <EventReportTemplateEditor
-                allPrograms={programsList}
-                outcomeMapping={outcomeMapping}
-                onOutcomeMappingChange={setOutcomeMapping}
-                showToast={showToast}
-                onSavedToProgramDocs={fetchProgramDocuments}
-              />
+            <form onSubmit={handleUploadCustomTemplate}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group">
+                  <label className="form-label" style={{ fontWeight: 600 }}>Template Name</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. SRIT Workshop Report Template"
+                    value={tplUploadForm.name}
+                    onChange={(e) => setTplUploadForm({ ...tplUploadForm, name: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" style={{ fontWeight: 600 }}>Template File (.pdf, .docx, .pptx) *</label>
+                  <input
+                    type="file"
+                    required
+                    accept=".pdf,.docx,.pptx"
+                    className="form-control"
+                    onChange={(e) => setTplUploadForm({ ...tplUploadForm, file: e.target.files?.[0] || null })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" style={{ fontWeight: 600 }}>Category</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={tplUploadForm.category}
+                    onChange={(e) => setTplUploadForm({ ...tplUploadForm, category: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" disabled={tplUploading} onClick={() => setIsTemplateUploadOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={tplUploading} data-testid="confirm-upload-template-btn">
+                  <Upload size={14} /> {tplUploading ? 'Uploading...' : 'Save Template'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PREVIEW CUSTOM UPLOADED TEMPLATE MODAL */}
+      {previewCustomTpl && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1410 }}
+          onClick={() => setPreviewCustomTpl(null)}
+        >
+          <div className="modal-card modal-lg" style={{ maxWidth: '900px', width: '92vw', maxHeight: '90vh' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ margin: 0 }}>{previewCustomTpl.name} ({previewCustomTpl.original_filename})</h3>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => api.downloadCustomTemplateById(previewCustomTpl)}
+                >
+                  <Download size={14} /> Download
+                </button>
+                <button type="button" className="btn-icon" onClick={() => setPreviewCustomTpl(null)}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body program-doc-paper-stage">
+              <div className="program-doc-a4-sheet">
+                {String(previewCustomTpl.file_type || '').toLowerCase() === 'pdf' && previewCustomTplUrl ? (
+                  <iframe
+                    src={previewCustomTplUrl}
+                    title={previewCustomTpl.name}
+                    style={{ width: '100%', height: '72vh', border: 'none', background: '#ffffff', display: 'block' }}
+                  />
+                ) : (
+                  <div style={{ padding: '32px', textAlign: 'center', color: '#475569' }}>
+                    Template file <strong>{previewCustomTpl.original_filename}</strong> ({String(previewCustomTpl.file_type || '').toUpperCase()}) is ready to download and reuse.
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

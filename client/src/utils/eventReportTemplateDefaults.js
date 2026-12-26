@@ -14,9 +14,45 @@ export function generateAiContextKey() {
   return `evt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export const DEFAULT_TEMPLATE_META = {
+  templateId: 'srit-official-master',
+  templateName: 'SRIT Event Report Template (Official Master)',
+  originalFileName: 'Copy of REPORT_STIC.pdf',
+  isMasterProtected: true,
+  collegeNameLine1: 'Srinivasa Ramanujan',
+  collegeNameLine2: 'Institute of Technology',
+  accreditationLine: 'AUTONOMOUS  |  NBA  |  NAAC "A" GRADE',
+  clubCode: 'CSE-STIC',
+  clubFull: 'Sustainable Technology & Innovation Club',
+  sectionTitles: {
+    report: 'Event Report',
+    briefReport: 'Brief Report on the Event',
+    outcomes: 'CSE-STIC Outcomes',
+    mapping: 'Outcome Mapping',
+    permission: 'Permission Letter',
+    flyer: 'Event Flyer',
+    pictures: 'Pictures of Event',
+    feedback: 'Feedback Form'
+  },
+  fieldLabels: {
+    title: 'Event Title',
+    eventType: '1. Event Type',
+    dates: '2. Date(s)',
+    organizedBy: '3. Organized by',
+    targetAudience: '4. Target Audience',
+    coordinators: '5. Event Coordinator(s)',
+    professionalBodies: '6. Professional Bodies'
+  }
+};
+
 export function createDefaultEventReportData() {
   return {
     aiContextKey: generateAiContextKey(),
+    templateMeta: {
+      ...DEFAULT_TEMPLATE_META,
+      sectionTitles: { ...DEFAULT_TEMPLATE_META.sectionTitles },
+      fieldLabels: { ...DEFAULT_TEMPLATE_META.fieldLabels }
+    },
     title: '',
     eventType: '',
     dates: '',
@@ -46,6 +82,18 @@ export function createDefaultEventReportData() {
 export function normalizeEventReportData(raw = {}) {
   const base = createDefaultEventReportData();
   const merged = { ...base, ...(raw || {}) };
+  merged.templateMeta = {
+    ...DEFAULT_TEMPLATE_META,
+    ...(raw?.templateMeta || {}),
+    sectionTitles: {
+      ...DEFAULT_TEMPLATE_META.sectionTitles,
+      ...(raw?.templateMeta?.sectionTitles || {})
+    },
+    fieldLabels: {
+      ...DEFAULT_TEMPLATE_META.fieldLabels,
+      ...(raw?.templateMeta?.fieldLabels || {})
+    }
+  };
   if (!merged.aiContextKey) {
     merged.aiContextKey = generateAiContextKey();
   }

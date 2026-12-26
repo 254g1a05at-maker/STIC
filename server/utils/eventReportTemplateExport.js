@@ -908,7 +908,27 @@ function buildEventReportDocxBuffer(reportData = {}) {
   </w:p>
 </w:hdr>`;
 
+  const footerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr><w:jc w:val="center"/><w:spacing w:before="60" w:after="0"/></w:pPr>
+    <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="17"/><w:color w:val="64748B"/></w:rPr><w:t xml:space="preserve">Page </w:t></w:r>
+    <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+    <w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>
+    <w:r><w:fldChar w:fldCharType="separate"/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="17"/><w:color w:val="64748B"/></w:rPr><w:t>1</w:t></w:r>
+    <w:r><w:fldChar w:fldCharType="end"/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="17"/><w:color w:val="64748B"/></w:rPr><w:t xml:space="preserve"> of </w:t></w:r>
+    <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+    <w:r><w:instrText xml:space="preserve"> NUMPAGES </w:instrText></w:r>
+    <w:r><w:fldChar w:fldCharType="separate"/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="17"/><w:color w:val="64748B"/></w:rPr><w:t>1</w:t></w:r>
+    <w:r><w:fldChar w:fldCharType="end"/></w:r>
+  </w:p>
+</w:ftr>`;
+
   zip.file('word/header1.xml', headerXml);
+  zip.file('word/footer1.xml', footerXml);
   zip.file(
     'word/_rels/header1.xml.rels',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${headerRelEntries.join('')}</Relationships>`
@@ -938,6 +958,7 @@ function buildEventReportDocxBuffer(reportData = {}) {
     ${signatureTableXml}
     <w:sectPr>
       <w:headerReference w:type="default" r:id="rIdHdr1"/>
+      <w:footerReference w:type="default" r:id="rIdFtr1"/>
       <w:pgSz w:w="11906" w:h="16838"/>
       <w:pgMar w:top="2400" w:right="1152" w:bottom="1152" w:left="1152" w:header="480" w:footer="500"/>
     </w:sectPr>
@@ -950,6 +971,7 @@ function buildEventReportDocxBuffer(reportData = {}) {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdHdr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+  <Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
   ${relEntries.join('\n  ')}
 </Relationships>`
   );
@@ -977,6 +999,7 @@ function buildEventReportDocxBuffer(reportData = {}) {
   ${mimeDefaults}
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
 </Types>`
   );
 
@@ -986,5 +1009,6 @@ function buildEventReportDocxBuffer(reportData = {}) {
 module.exports = {
   buildEventReportPdfBuffer,
   buildEventReportDocxBuffer,
-  parseRichHtmlToBlocks
+  parseRichHtmlToBlocks,
+  getImageDimensions
 };

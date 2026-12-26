@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+const crypto = require('crypto');
 const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
@@ -20,6 +22,7 @@ const {
   buildEventReportPdfBuffer,
   buildEventReportDocxBuffer
 } = require('../utils/eventReportTemplateExport');
+const { DEFAULT_STIC_OUTCOMES, paginateEventReport } = require('../../shared/eventReportPaginator.mjs');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
@@ -2357,6 +2360,959 @@ Return STRICT JSON ONLY:
       error: err.message || 'STIC AI failed to generate the Brief Report. Please verify AI service configuration and try again.'
     });
     res.end();
+  }
+});
+
+// =========================================================================
+// CHATGPT-STYLE INTELLIGENT EVENT REPORT CONVERSATION & EXACT TEMPLATE TRANSFER
+// =========================================================================
+
+function extractReadableTextFromPdfBuffer(buffer) {
+  const chunks = [];
+  const decodePdfStr = (s) =>
+    String(s || '')
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, ' ')
+      .replace(/\\t/g, ' ')
+      .replace(/\\\(/g, '(')
+      .replace(/\\\)/g, ')')
+      .replace(/\\\\/g, '\\');
+
+  const scanTextOperators = (txt) => {
+    const out = [];
+    for (const m of txt.matchAll(/\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g)) {
+      const cleaned = decodePdfStr(m[1]).replace(/[^\x20-\x7E\n]/g, ' ').trim();
+      if (cleaned) out.push(cleaned);
+    }
+    for (const m of txt.matchAll(/\[([\s\S]*?)\]\s*TJ/g)) {
+      const inner = [];
+      for (const sm of m[1].matchAll(/\(([^()\\]*(?:\\.[^()\\]*)*)\)/g)) {
+        inner.push(decodePdfStr(sm[1]));
+      }
+      const joined = inner.join('').replace(/[^\x20-\x7E\n]/g, ' ').trim();
+      if (joined) out.push(joined);
+    }
+    return out.join(' ').replace(/\s+/g, ' ').trim();
+  };
+
+  try {
+    const rawStr = buffer.toString('latin1');
+    const direct = scanTextOperators(rawStr);
+    if (direct) chunks.push(direct);
+
+    // Inflate FlateDecode streams safely using Node built-in zlib
+    for (const streamMatch of rawStr.matchAll(/stream[\r\n]+([\s\S]*?)[\r\n]+endstream/g)) {
+      const sliceStr = streamMatch[1];
+      if (!sliceStr || sliceStr.length < 12) continue;
+      const streamBuf = Buffer.from(sliceStr, 'latin1');
+      if (streamBuf[0] === 0x78) {
+        try {
+          const inflated = zlib.inflateSync(streamBuf).toString('latin1');
+          const t = scanTextOperators(inflated);
+          if (t) chunks.push(t);
+        } catch {}
+      }
+    }
+  } catch {}
+  return chunks.join('\n').replace(/\s+/g, ' ').trim().slice(0, 6000);
+}
+
+function classifyDocumentRoleByText(filename, extractedText) {
+  const hay = `${filename || ''} ${extractedText || ''}`.toLowerCase();
+  if (/(permission|approval|requisition|request letter|respected sir|respected madam|hod|principal|seeking permission)/.test(hay)) {
+    return 'permission';
+  }
+  if (/(flyer|poster|brochure|invitation|cordially invites|register now|venue:|schedule)/.test(hay)) {
+    return 'flyer';
+  }
+  if (/(feedback|survey|rating|questionnaire|google form|participants response|satisfaction)/.test(hay)) {
+    return 'feedback';
+  }
+  return 'brief';
+}
+
+async function parseSupportingDocumentFile(file) {
+  const ext = path.extname(file.originalname || '').replace('.', '').toLowerCase();
+  const buf = fs.readFileSync(file.path);
+  const name = file.originalname || `document.${ext || 'txt'}`;
+
+  if (ext === 'pdf') {
+    const loadedPdf = await PDFDocument.load(buf, { ignoreEncryption: true });
+    const pages = loadedPdf.getPages();
+    const pageSizes = pages.map((pg) => {
+      const sz = pg.getSize();
+      return { width: sz.width || 595.28, height: sz.height || 841.89 };
+    });
+    const extractedText = extractReadableTextFromPdfBuffer(buf);
+    const sectionRole = classifyDocumentRoleByText(name, extractedText);
+    return {
+      kind: 'pdf',
+      name,
+      ext,
+      sectionRole,
+      extractedText,
+      pdfAttachment: {
+        id: `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        pageCount: pages.length,
+        pageSizes,
+        pageTexts: pages.map((_, idx) => `Attached PDF page ${idx + 1} of ${pages.length}`),
+        dataUrl: `data:application/pdf;base64,${buf.toString('base64')}`
+      },
+      embeddedImages: []
+    };
+  }
+
+  if (ext === 'docx' || ext === 'pptx') {
+    const extracted = [];
+    const embeddedImages = [];
+    try {
+      const zip = new PizZip(buf);
+      const xmlPrefix = ext === 'docx' ? 'word/' : 'ppt/';
+      Object.keys(zip.files)
+        .filter((k) => k.startsWith(xmlPrefix) && k.endsWith('.xml'))
+        .sort()
+        .forEach((k) => {
+          const text = zip.files[k]
+            .asText()
+            .replace(/<\/(w:p|a:p)>/gi, '\n')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/[ \t]+/g, ' ')
+            .trim();
+          if (text) extracted.push(text);
+        });
+      if (ext === 'docx') {
+        Object.keys(zip.files)
+          .filter((k) => /^word\/media\//i.test(k) && !zip.files[k].dir)
+          .slice(0, 8)
+          .forEach((k) => {
+            const mExt = path.extname(k).replace('.', '').toLowerCase();
+            if (['png', 'jpg', 'jpeg'].includes(mExt)) {
+              const mBuf = zip.files[k].asNodeBuffer();
+              const dims = getImageDimensions(mBuf, mExt);
+              const mime = mExt === 'png' ? 'image/png' : 'image/jpeg';
+              embeddedImages.push({
+                name: path.basename(k),
+                ext: mExt,
+                buffer: mBuf,
+                width: dims.width,
+                height: dims.height,
+                dataUrl: `data:${mime};base64,${mBuf.toString('base64')}`
+              });
+            }
+          });
+      }
+    } catch {}
+    const extractedText = extracted.join('\n').slice(0, 8000);
+    return {
+      kind: 'doc',
+      name,
+      ext,
+      sectionRole: classifyDocumentRoleByText(name, extractedText),
+      extractedText,
+      pdfAttachment: null,
+      embeddedImages
+    };
+  }
+
+  // Fallback for .doc, .txt, .md, .csv: extract clean printable sequences
+  const raw = buf.toString('utf8');
+  const extractedText = raw.replace(/[^\x20-\x7E\r\n\t]/g, ' ').replace(/[ \t]{2,}/g, ' ').trim().slice(0, 8000);
+  return {
+    kind: 'text',
+    name,
+    ext,
+    sectionRole: classifyDocumentRoleByText(name, extractedText),
+    extractedText,
+    pdfAttachment: null,
+    embeddedImages: []
+  };
+}
+
+function heuristicClassifyImageRole(name, userMessage) {
+  const hay = `${name || ''} ${userMessage || ''}`.toLowerCase();
+  if (/(flyer|poster|brochure|banner|invite)/.test(name.toLowerCase())) return 'flyer';
+  if (/(permission|approval|letter|hod|signed_letter)/.test(name.toLowerCase())) return 'permission';
+  if (/(feedback|survey|rating|chart|form|response)/.test(name.toLowerCase())) return 'feedback';
+  return 'event_photo';
+}
+
+async function analyzeAndClassifyImages(imageItems, userMessage) {
+  if (!imageItems || imageItems.length === 0) return [];
+  const results = imageItems.map((im, idx) => ({
+    index: idx,
+    name: im.name,
+    ext: im.ext,
+    width: im.width,
+    height: im.height,
+    dataUrl: im.dataUrl,
+    buffer: im.buffer,
+    role: heuristicClassifyImageRole(im.name, userMessage),
+    caption: '',
+    ocrSummary: ''
+  }));
+
+  try {
+    for (let start = 0; start < imageItems.length && start < 9; start += 3) {
+      const batch = imageItems.slice(start, start + 3);
+      const vis = await callChatGpt({
+        systemPrompt: `Inspect each uploaded image for an academic Event Report (SRIT CSE-STIC) and classify which report section it belongs to:
+- "flyer": Event poster, brochure, invitation, or promotional schedule banner.
+- "permission": Scanned formal permission/approval letter.
+- "feedback": Feedback form screenshot, rating chart, or response table.
+- "event_photo": Event photographs, stage/auditorium scenes, student participation, certificates/awards, demos, or group photos.
+
+Return STRICT JSON ONLY:
+{
+  "items": [
+    { "idx": 0, "role": "event_photo|flyer|permission|feedback", "caption": "<short factual caption ONLY from visible text/scene, or empty string>", "ocr": "<key visible text like date/title/speaker if readable, else empty string>" }
+  ]
+}`,
+        userPrompt: `User prompt context: ${userMessage || '(none)'}\nImages in batch:\n${batch.map((b, j) => `${j}: ${b.name}`).join('\n')}`,
+        imageInputs: batch,
+        jsonMode: true,
+        maxTokens: 700,
+        temperature: 0.15
+      });
+
+      if (Array.isArray(vis?.items)) {
+        vis.items.forEach((entry, j) => {
+          const targetIdx = start + (Number.isInteger(entry?.idx) ? entry.idx : j);
+          if (results[targetIdx]) {
+            const role = String(entry.role || '').toLowerCase();
+            if (['flyer', 'permission', 'feedback', 'event_photo'].includes(role)) {
+              results[targetIdx].role = role;
+            }
+            if (typeof entry.caption === 'string') {
+              results[targetIdx].caption = entry.caption.trim().slice(0, 140);
+            }
+            if (typeof entry.ocr === 'string') {
+              results[targetIdx].ocrSummary = entry.ocr.trim().slice(0, 400);
+            }
+          }
+        });
+      }
+    }
+  } catch (visErr) {
+    console.warn('[STIC AI IMAGE CLASSIFY FALLBACK]', visErr.message);
+  }
+
+  return results;
+}
+
+function normalizeSentenceCase(text) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const capitalized = s.charAt(0).toUpperCase() + s.slice(1);
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+function buildDeterministicReportFallback({ userMessage, existingReportData = {}, parsedDocs = [], classifiedImages = [] }) {
+  const msg = String(userMessage || '').trim();
+  const docTexts = parsedDocs.map((d) => String(d.extractedText || '').trim()).filter(Boolean);
+  const fullCorpus = [msg, ...docTexts].filter(Boolean).join('\n');
+
+  const existingTitle = String(existingReportData.title || '').trim();
+  const existingType = String(existingReportData.eventType || '').trim();
+  const existingDates = String(existingReportData.dates || '').trim();
+  const existingOrg = String(existingReportData.organizedBy || '').trim();
+  const existingAudience = String(existingReportData.targetAudience || '').trim();
+  const existingCoord = String(existingReportData.coordinators || '').trim();
+  const existingBodies = String(existingReportData.professionalBodies || '').trim();
+  const hasExistingBrief = Boolean(stripHtmlPlainText(existingReportData.briefReportHtml || ''));
+
+  // Extract explicit event title without falling back to auxiliary permission/feedback filenames
+  let extractedTitle = '';
+  const explicitRename = msg.match(/(?:change|rename|set|update)\s+(?:the\s+)?(?:event\s+)?(?:title|name)\s+to\s+["']?([A-Za-z0-9][A-Za-z0-9\s\-&.:()]{1,60}?)["']?(?=[.,;\n]|$)/i);
+  const titleFromPrompt = msg.match(/(?:event\s+report|report)\s+(?:for|on|about)\s+["']?([A-Za-z0-9][A-Za-z0-9\s\-&.:()]{1,60}?)["']?(?=[.,;\n]|$|\s+(?:organized|conducted|held|it\s+was|which|with|on\s+\d))/i);
+  const titleFromColon = fullCorpus.match(/event\s*(?:title|name)\s*[:\-]\s*([^\n.,;]+)/i);
+  const titleFromPerm = fullCorpus.match(/permission\s+letter\s+(?:for|of)\s+["']?([A-Za-z0-9][A-Za-z0-9\s\-&.:()]{1,60}?)["']?(?=[.,;\n]|$)/i);
+
+  if (explicitRename?.[1]) {
+    extractedTitle = explicitRename[1].trim();
+  } else if (existingTitle) {
+    extractedTitle = existingTitle;
+  } else if (titleFromPrompt?.[1]) {
+    extractedTitle = titleFromPrompt[1].trim();
+  } else if (titleFromColon?.[1]) {
+    extractedTitle = titleFromColon[1].trim();
+  } else if (titleFromPerm?.[1]) {
+    extractedTitle = titleFromPerm[1].trim();
+  } else {
+    const primaryDoc = parsedDocs.find((d) => !/(permission|feedback|flyer|brochure|poster|letter)/i.test(d.name || ''));
+    if (primaryDoc?.name) {
+      extractedTitle = primaryDoc.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    }
+  }
+
+  // Extract event type if explicitly present
+  let extractedType = existingType;
+  if (!extractedType) {
+    const typeMatch = fullCorpus.match(/\b(Hackathon|Ideathon|Workshop|Seminar|Webinar|Symposium|Bootcamp|Conference|Training\s+Program|Competition|Technical\s+Talk|Guest\s+Lecture|FDP|Project\s+Expo)\b/i);
+    if (typeMatch?.[1]) {
+      extractedType = typeMatch[1]
+        .split(/\s+/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ');
+    }
+  }
+
+  // Extract organizer
+  let extractedOrg = existingOrg || 'CSE-STIC, Department of CSE';
+  const orgMatch = fullCorpus.match(/organized\s+by\s+(?:the\s+)?([^.\n;]{2,80})/i);
+  if (orgMatch?.[1] && !existingOrg) {
+    const rawOrg = orgMatch[1].trim();
+    extractedOrg = /\bcse\b|computer\s+science/i.test(rawOrg)
+      ? 'CSE-STIC, Department of CSE'
+      : rawOrg;
+  }
+
+  // Extract dates ONLY if explicitly grounded in prompt or supporting documents
+  let extractedDates = existingDates;
+  if (!extractedDates) {
+    const numericDate = fullCorpus.match(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/);
+    const namedDate = fullCorpus.match(/\b(?:\d{1,2}\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b/i);
+    extractedDates = (numericDate?.[0] || namedDate?.[0] || '').trim();
+  }
+
+  // Extract optional audience / coordinators / professional bodies only when explicitly labeled
+  const audienceMatch = fullCorpus.match(/(?:target\s+audience|audience|participants)\s*[:\-]\s*([^\n.;]{2,80})/i);
+  const coordMatch = fullCorpus.match(/(?:event\s+coordinators?|coordinators?|faculty\s+coordinator)\s*[:\-]\s*([^\n.;]{2,90})/i);
+  const bodiesMatch = fullCorpus.match(/(?:professional\s+bodies?|in\s+association\s+with)\s*[:\-]\s*([^\n.;]{2,80})/i);
+
+  const resolvedAudience = existingAudience || (audienceMatch?.[1]?.trim() || '');
+  const resolvedCoord = existingCoord || (coordMatch?.[1]?.trim() || '');
+  const resolvedBodies = existingBodies || (bodiesMatch?.[1]?.trim() || '');
+
+  // Build formal academic brief report paragraphs without repeating raw prompt commands
+  let briefMode = 'replace';
+  const briefReportParagraphs = [];
+
+  if (hasExistingBrief && msg) {
+    briefMode = 'append';
+    const isPureMetaCommand = /^(?:change|rename|set|update)\s+(?:the\s+)?(?:event\s+)?(?:title|date|dates|coordinator|coordinators|audience)\b/i.test(msg);
+    if (!isPureMetaCommand) {
+      let cleanedFollowup = msg
+        .replace(/^(?:please\s+)?(?:also\s+)?(?:add|include|append|insert|mention|update\s+(?:the\s+)?report\s+with)\s+(?:a\s+|an\s+|the\s+)?(?:detailed\s+)?(?:highlight|section|note|details?|outcomes?|summary|point|paragraph)?\s*(?:about|on|for|regarding|stating|that)?\s*/i, '')
+        .trim();
+      if (cleanedFollowup) {
+        if (/^(?:student|participants|teams|faculty|speakers|the|during|in)\b/i.test(cleanedFollowup)) {
+          cleanedFollowup = `A notable highlight of the event featured ${cleanedFollowup.charAt(0).toLowerCase()}${cleanedFollowup.slice(1)}`;
+        } else {
+          cleanedFollowup = `Additionally, ${cleanedFollowup.charAt(0).toLowerCase()}${cleanedFollowup.slice(1)}`;
+        }
+        briefReportParagraphs.push(normalizeSentenceCase(cleanedFollowup));
+      }
+    }
+  } else {
+    const overviewParts = [];
+    const subjectName = extractedTitle || 'The program';
+    if (extractedType) {
+      overviewParts.push(`${subjectName}, a ${extractedType.toLowerCase()}, was organized by ${extractedOrg}${extractedDates ? ` on ${extractedDates}` : ''}.`);
+    } else {
+      overviewParts.push(`${subjectName} was organized by ${extractedOrg}${extractedDates ? ` on ${extractedDates}` : ''}.`);
+    }
+
+    // Collect non-command factual sentences from user prompt and supporting docs
+    const promptSentences = msg
+      .split(/(?<=[.!?])\s+|\r?\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 8)
+      .filter((s) => !/^(?:please\s+)?(?:generate|create|write|make|prepare|draft|build)\s+(?:an?\s+)?(?:event\s+)?report\b/i.test(s))
+      .filter((s) => !/^(?:also\s+)?include\s+event\s+activities\b/i.test(s))
+      .filter((s) => !/^it\s+was\s+(?:a|an)\s+[a-z\s]+organized\s+by\b/i.test(s));
+
+    if (promptSentences.length > 0) {
+      overviewParts.push(promptSentences.map(normalizeSentenceCase).join(' '));
+    }
+    briefReportParagraphs.push(overviewParts.join(' '));
+
+    const extraFacts = [];
+    const nonAuxDocTexts = parsedDocs
+      .filter((d) => d.sectionRole === 'general' && d.extractedText)
+      .map((d) => d.extractedText.trim());
+    nonAuxDocTexts.forEach((txt) => {
+      txt.split(/\r?\n+/).map((l) => l.trim()).filter((l) => l.length > 15).slice(0, 4).forEach((l) => extraFacts.push(normalizeSentenceCase(l)));
+    });
+
+    const eventPhotoCount = classifiedImages.filter((im) => im.role === 'event_photo').length;
+    const auxParts = [];
+    if (eventPhotoCount > 0) {
+      auxParts.push(`${eventPhotoCount} event photograph${eventPhotoCount > 1 ? 's have' : ' has'} been documented in the Pictures of Event section.`);
+    }
+    if (parsedDocs.some((d) => d.sectionRole === 'permission') || classifiedImages.some((im) => im.role === 'permission')) {
+      auxParts.push('Official permission documentation has been attached in the Permission Letter section.');
+    }
+    if (parsedDocs.some((d) => d.sectionRole === 'flyer') || classifiedImages.some((im) => im.role === 'flyer')) {
+      auxParts.push('The event flyer has been incorporated into the report.');
+    }
+    if (parsedDocs.some((d) => d.sectionRole === 'feedback') || classifiedImages.some((im) => im.role === 'feedback')) {
+      auxParts.push('Participant feedback records have been appended to the Feedback Form section.');
+    }
+
+    if (extraFacts.length > 0 || auxParts.length > 0) {
+      briefReportParagraphs.push([...extraFacts, ...auxParts].join(' '));
+    }
+  }
+
+  // Non-PDF permission/feedback docs pass cleaned text if PDF raster isn't attached
+  const permissionLetterParagraphs = parsedDocs
+    .filter((d) => d.sectionRole === 'permission' && !d.pdfAttachment && d.extractedText)
+    .flatMap((d) => d.extractedText.split(/\r?\n+/).map((s) => s.trim()).filter(Boolean))
+    .slice(0, 12);
+
+  const feedbackParagraphs = parsedDocs
+    .filter((d) => d.sectionRole === 'feedback' && !d.pdfAttachment && d.extractedText)
+    .flatMap((d) => d.extractedText.split(/\r?\n+/).map((s) => s.trim()).filter(Boolean))
+    .slice(0, 12);
+
+  const missingFields = [];
+  if (!extractedDates) missingFields.push('Date(s)');
+  if (!resolvedAudience) missingFields.push('Target Audience');
+  if (!resolvedCoord) missingFields.push('Event Coordinator(s)');
+  if (!resolvedBodies) missingFields.push('Professional Bodies');
+
+  const summaryBits = [];
+  if (extractedTitle) summaryBits.push(`Event Title: "${extractedTitle}"`);
+  if (extractedType) summaryBits.push(`Type: ${extractedType}`);
+  if (extractedDates) summaryBits.push(`Date: ${extractedDates}`);
+
+  const assistantReply = hasExistingBrief
+    ? `I have updated the SRIT Event Report Template${summaryBits.length ? ` (${summaryBits.join(', ')})` : ''} while preserving your earlier report details and attachments.`
+    : `I have populated the SRIT Event Report Template${summaryBits.length ? ` with ${summaryBits.join(' • ')}` : ''} and organized your uploaded attachments into their corresponding sections.${missingFields.length ? ` Note: ${missingFields.join(', ')} ${missingFields.length === 1 ? 'was' : 'were'} left blank because no confirmed values were supplied.` : ''}`;
+
+  return {
+    title: extractedTitle,
+    eventType: extractedType,
+    dates: extractedDates,
+    organizedBy: extractedOrg,
+    targetAudience: resolvedAudience,
+    coordinators: resolvedCoord,
+    professionalBodies: resolvedBodies,
+    briefMode,
+    briefReportParagraphs,
+    permissionLetterParagraphs,
+    feedbackParagraphs,
+    customOutcomes: null,
+    missingFields,
+    assistantReply
+  };
+}
+
+// POST /api/ai/converse-event-report — Conversational AI Orchestrator using Original SRIT Event Report Template
+router.post(
+  '/converse-event-report',
+  requireAuth,
+  upload.fields([
+    { name: 'images', maxCount: 20 },
+    { name: 'files', maxCount: 10 }
+  ]),
+  async (req, res) => {
+    try {
+      const userMessage = String(req.body?.message || '').trim();
+      let conversationHistory = [];
+      try {
+        conversationHistory = JSON.parse(req.body?.conversation_history || '[]');
+        if (!Array.isArray(conversationHistory)) conversationHistory = [];
+      } catch {
+        conversationHistory = [];
+      }
+
+      let existingReportData = {};
+      try {
+        existingReportData = JSON.parse(req.body?.existing_report_data || '{}') || {};
+      } catch {
+        existingReportData = {};
+      }
+
+      const uploadedImgs = Array.isArray(req.files?.images) ? req.files.images : [];
+      const uploadedDocs = Array.isArray(req.files?.files) ? req.files.files : [];
+
+      if (!userMessage && uploadedImgs.length === 0 && uploadedDocs.length === 0) {
+        cleanupRequestFiles(req);
+        return res.status(400).json({
+          success: false,
+          message: 'Please describe your event or attach photographs/supporting documents.'
+        });
+      }
+
+      // 1. Parse uploaded supporting documents (PDF, DOCX, DOC, PPTX, TXT)
+      const parsedDocs = [];
+      const docEmbeddedImages = [];
+      for (const f of uploadedDocs) {
+        try {
+          const parsed = await parseSupportingDocumentFile(f);
+          parsedDocs.push(parsed);
+          if (Array.isArray(parsed.embeddedImages) && parsed.embeddedImages.length > 0) {
+            docEmbeddedImages.push(...parsed.embeddedImages);
+          }
+        } catch (docErr) {
+          console.warn('[SUPPORTING DOC PARSE WARN]', f.originalname, docErr.message);
+        }
+      }
+
+      // 2. Prepare uploaded photographs + classify each into suitable SRIT template section
+      const normalizedImages = [];
+      for (const f of uploadedImgs) {
+        try {
+          const buf = fs.readFileSync(f.path);
+          const isPng = buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50;
+          const isJpg = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8;
+          const rawExt = path.extname(f.originalname || '').replace('.', '').toLowerCase();
+          const ext = isPng ? 'png' : isJpg ? 'jpg' : (rawExt === 'jpeg' ? 'jpg' : rawExt || 'png');
+          const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+          const dims = getImageDimensions(buf, ext);
+          normalizedImages.push({
+            name: f.originalname || 'photo.png',
+            ext,
+            buffer: buf,
+            width: dims.width || 1200,
+            height: dims.height || 800,
+            dataUrl: `data:${mime};base64,${buf.toString('base64')}`
+          });
+        } catch {}
+      }
+      docEmbeddedImages.forEach((di) => normalizedImages.push(di));
+
+      const classifiedImages = await analyzeAndClassifyImages(normalizedImages, userMessage);
+
+      // 3. Call AI to populate / update SRIT Event Report Template accurately without hallucination
+      const normalizedMapping = normalizeOutcomeMapping(existingReportData.outcomeMapping);
+      const docSummariesForAi = parsedDocs.map((d) => ({
+        filename: d.name,
+        detectedSection: d.sectionRole,
+        extractedText: d.extractedText.slice(0, 3000)
+      }));
+      const imgSummariesForAi = classifiedImages.map((im) => ({
+        filename: im.name,
+        assignedSection: im.role,
+        visibleTextOrScene: im.ocrSummary || im.caption || '(uploaded image)'
+      }));
+
+      const priorTurns = conversationHistory
+        .slice(-8)
+        .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${String(t.text || '').slice(0, 500)}`)
+        .join('\n');
+
+      const currentSnapshot = {
+        title: existingReportData.title || '',
+        eventType: existingReportData.eventType || '',
+        dates: existingReportData.dates || '',
+        organizedBy: existingReportData.organizedBy || 'CSE-STIC, Department of CSE',
+        targetAudience: existingReportData.targetAudience || '',
+        coordinators: existingReportData.coordinators || '',
+        professionalBodies: existingReportData.professionalBodies || '',
+        hasBriefReport: Boolean(stripHtmlPlainText(existingReportData.briefReportHtml)),
+        existingBriefPreview: stripHtmlPlainText(existingReportData.briefReportHtml).slice(0, 900),
+        existingPicturesCount: Array.isArray(existingReportData.eventPictures) ? existingReportData.eventPictures.length : 0
+      };
+
+      const aiSystemPrompt = `You are "STIC AI", an intelligent ChatGPT-style Event Report Assistant for CSE-STIC at Srinivasa Ramanujan Institute of Technology (SRIT Autonomous).
+Your job is to understand the user's event description, conversation history, uploaded images/OCR, and supporting documents, then populate/update the EXACT fields of the official SRIT Event Report Template.
+
+STRICT RULES:
+1. NEVER INVENT missing details: NEVER invent dates, participant counts, coordinator names, speaker names, achievements, awards, statistics, or outcomes not supported by the user prompt, conversation history, supporting documents, or image OCR. Leave unknown metadata fields as empty string "".
+2. PRESERVE EXISTING DATA on follow-ups: Keep any filled template fields from CURRENT TEMPLATE STATE unless the user explicitly asks to change them. If user asks to add a section or refine the brief report (e.g. "Add a detailed outcomes section"), incorporate it smoothly into briefReportParagraphs without losing earlier details.
+3. BRIEF REPORT QUALITY: Write clear, grammatically accurate academic paragraphs covering only facts grounded in the input (introduction/purpose, organization, activities/highlights, participation, feedback/outcomes if supplied). No hype clichés or generic fluff.
+4. MISSING FIELDS CHECK: If important header fields (like Date(s), Target Audience, Event Coordinator(s)) were NOT provided anywhere, list them clearly in "missingFields" so your natural "assistantReply" politely mentions what was generated and lets the user share any missing details if they want.
+5. Do NOT create custom Outcomes array unless the user explicitly dictates custom CSE-STIC bullet outcomes; otherwise return null for customOutcomes so the 4 official CSE-STIC outcomes remain preserved.
+
+Return STRICT JSON ONLY:
+{
+  "title": "<event title or existing>",
+  "eventType": "<event type e.g. Hackathon / Workshop / Seminar if stated, else existing or ''>",
+  "dates": "<exact date(s) if stated, else existing or ''>",
+  "organizedBy": "<preserve existing 'CSE-STIC, Department of CSE' or stated organizer>",
+  "targetAudience": "<if stated, else existing or ''>",
+  "coordinators": "<if stated, else existing or ''>",
+  "professionalBodies": "<if stated, else existing or ''>",
+  "briefReportParagraphs": ["<paragraph 1>", "<paragraph 2>", ...],
+  "permissionLetterParagraphs": ["<ONLY if user/docs supplied permission letter text, else []>"],
+  "feedbackParagraphs": ["<ONLY if user/docs supplied feedback text/summary, else []>"],
+  "customOutcomes": null,
+  "missingFields": ["<e.g. Date(s)>", "<Event Coordinator(s)>"],
+  "assistantReply": "<Helpful conversational ChatGPT-style response summarizing what was updated/generated in the SRIT Event Report Template, image placement summary, and inviting follow-up edits or missing details>"
+}`;
+
+      const aiUserPrompt = [
+        priorTurns ? `CONVERSATION HISTORY:\n${priorTurns}` : '',
+        `CURRENT TEMPLATE STATE:\n${JSON.stringify(currentSnapshot, null, 2)}`,
+        docSummariesForAi.length > 0 ? `EXTRACTED SUPPORTING DOCUMENTS:\n${JSON.stringify(docSummariesForAi, null, 2)}` : '',
+        imgSummariesForAi.length > 0 ? `ANALYZED UPLOADED IMAGES:\n${JSON.stringify(imgSummariesForAi, null, 2)}` : '',
+        `LATEST USER MESSAGE:\n${userMessage || '(User attached images/documents to include in the report)'}`
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      let aiOut;
+      try {
+        aiOut = await callChatGpt({
+          systemPrompt: aiSystemPrompt,
+          userPrompt: aiUserPrompt,
+          jsonMode: true,
+          maxTokens: 2600,
+          temperature: 0.25
+        });
+      } catch (aiErr) {
+        if (aiErr.code !== 'AI_UNAVAILABLE' && aiErr.status !== 503) {
+          console.warn('[STIC AI FALLBACK COMPOSITION]', aiErr.message);
+        }
+        aiOut = buildDeterministicReportFallback({
+          userMessage,
+          existingReportData,
+          parsedDocs,
+          classifiedImages
+        });
+      }
+
+      // 4. Merge updates conservatively into SRIT Event Report structure
+      const toParagraphHtml = (arr) =>
+        (Array.isArray(arr) ? arr : [])
+          .map((s) => String(s || '').trim())
+          .filter(Boolean)
+          .map((s) => `<p style="text-align: justify;">${escapeXml(s)}</p>`)
+          .join('');
+
+      const existingBriefHtml = String(existingReportData.briefReportHtml || '');
+      const existingPermHtml = String(existingReportData.permissionLetterHtml || '');
+      const existingFlyerHtml = String(existingReportData.eventFlyerHtml || '');
+      const existingFeedbackHtml = String(existingReportData.feedbackFormHtml || '');
+
+      const aiBriefHtml = Array.isArray(aiOut?.briefReportParagraphs) && aiOut.briefReportParagraphs.length > 0
+        ? (aiOut.briefMode === 'append' && existingBriefHtml
+            ? `${existingBriefHtml}${toParagraphHtml(aiOut.briefReportParagraphs)}`
+            : toParagraphHtml(aiOut.briefReportParagraphs))
+        : existingBriefHtml;
+
+      const aiPermHtml = Array.isArray(aiOut?.permissionLetterParagraphs) && aiOut.permissionLetterParagraphs.length > 0
+        ? `${existingPermHtml}${toParagraphHtml(aiOut.permissionLetterParagraphs)}`
+        : existingPermHtml;
+
+      const aiFeedbackHtml = Array.isArray(aiOut?.feedbackParagraphs) && aiOut.feedbackParagraphs.length > 0
+        ? `${existingFeedbackHtml}${toParagraphHtml(aiOut.feedbackParagraphs)}`
+        : existingFeedbackHtml;
+
+      // Auto-place classified uploaded images without distorting/cropping
+      const flyerImgHtmls = [];
+      const permImgHtmls = [];
+      const feedbackImgHtmls = [];
+      const newEventPictures = [];
+      const existingPictures = Array.isArray(existingReportData.eventPictures) ? [...existingReportData.eventPictures] : [];
+      const placementsSummary = [];
+
+      let flyerCount = 0;
+      let permImgCount = 0;
+      let feedbackImgCount = 0;
+
+      for (const im of classifiedImages) {
+        const inlineHtml = `<div class="doc-inline-img-wrap" data-align="center" style="width: 76%;" contenteditable="false"><img src="${im.dataUrl}" alt="${escapeXml(im.caption || im.name)}" data-nat-w="${im.width}" data-nat-h="${im.height}" style="width: 100%; height: auto; display: block;" /></div>`;
+        if (im.role === 'flyer') {
+          flyerImgHtmls.push(inlineHtml);
+          flyerCount += 1;
+        } else if (im.role === 'permission') {
+          permImgHtmls.push(inlineHtml);
+          permImgCount += 1;
+        } else if (im.role === 'feedback') {
+          feedbackImgHtmls.push(inlineHtml);
+          feedbackImgCount += 1;
+        } else {
+          // Only attach caption if factually present from user/OCR, never fabricate
+          const factualCap = im.caption && !/^uploaded|^photo|^image|^\d+$/i.test(im.caption) ? im.caption : '';
+          newEventPictures.push({
+            id: `pic-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            imageDataUrl: im.dataUrl,
+            width: im.width || 1200,
+            height: im.height || 800,
+            caption: factualCap,
+            name: im.name
+          });
+        }
+      }
+
+      if (newEventPictures.length > 0) placementsSummary.push(`${newEventPictures.length} photo(s) → Pictures of Event`);
+      if (flyerCount > 0) placementsSummary.push(`${flyerCount} flyer/poster → Event Flyer`);
+      if (permImgCount > 0) placementsSummary.push(`${permImgCount} scan → Permission Letter`);
+      if (feedbackImgCount > 0) placementsSummary.push(`${feedbackImgCount} feedback sheet → Feedback Form`);
+
+      // Place supporting PDFs into matching PDF attachment lists
+      const permPdfs = Array.isArray(existingReportData.permissionPdfs) ? [...existingReportData.permissionPdfs] : [];
+      const flyerPdfs = Array.isArray(existingReportData.flyerPdfs) ? [...existingReportData.flyerPdfs] : [];
+      const feedbackPdfs = Array.isArray(existingReportData.feedbackPdfs) ? [...existingReportData.feedbackPdfs] : [];
+      const briefPdfs = Array.isArray(existingReportData.briefPdfs) ? [...existingReportData.briefPdfs] : [];
+
+      for (const pd of parsedDocs) {
+        if (pd.pdfAttachment) {
+          if (pd.sectionRole === 'permission') {
+            permPdfs.push(pd.pdfAttachment);
+            placementsSummary.push(`${pd.name} → Permission Letter`);
+          } else if (pd.sectionRole === 'flyer') {
+            flyerPdfs.push(pd.pdfAttachment);
+            placementsSummary.push(`${pd.name} → Event Flyer`);
+          } else if (pd.sectionRole === 'feedback') {
+            feedbackPdfs.push(pd.pdfAttachment);
+            placementsSummary.push(`${pd.name} → Feedback Form`);
+          } else {
+            briefPdfs.push(pd.pdfAttachment);
+            placementsSummary.push(`${pd.name} → Supporting Document`);
+          }
+        } else if (pd.extractedText) {
+          placementsSummary.push(`${pd.name} → Analyzed for report text`);
+        }
+      }
+
+      const nextReportData = {
+        ...existingReportData,
+        title: String(aiOut?.title || existingReportData.title || '').trim(),
+        eventType: String(aiOut?.eventType || existingReportData.eventType || '').trim(),
+        dates: String(aiOut?.dates || existingReportData.dates || '').trim(),
+        organizedBy: String(aiOut?.organizedBy || existingReportData.organizedBy || 'CSE-STIC, Department of CSE').trim(),
+        targetAudience: String(aiOut?.targetAudience || existingReportData.targetAudience || '').trim(),
+        coordinators: String(aiOut?.coordinators || existingReportData.coordinators || '').trim(),
+        professionalBodies: String(aiOut?.professionalBodies || existingReportData.professionalBodies || '').trim(),
+        briefReportHtml: aiBriefHtml,
+        outcomes:
+          Array.isArray(aiOut?.customOutcomes) && aiOut.customOutcomes.length > 0
+            ? aiOut.customOutcomes.map((o) => String(o || '').trim()).filter(Boolean)
+            : (Array.isArray(existingReportData.outcomes) && existingReportData.outcomes.length > 0
+                ? existingReportData.outcomes
+                : [...DEFAULT_STIC_OUTCOMES]),
+        outcomeMapping: normalizedMapping,
+        permissionLetterHtml: `${aiPermHtml}${permImgHtmls.join('')}`,
+        eventFlyerHtml: `${existingFlyerHtml}${flyerImgHtmls.join('')}`,
+        feedbackFormHtml: `${aiFeedbackHtml}${feedbackImgHtmls.join('')}`,
+        briefPdfs,
+        permissionPdfs: permPdfs,
+        flyerPdfs,
+        feedbackPdfs,
+        eventPictures: [...existingPictures, ...newEventPictures],
+        coordinatorSignature: existingReportData.coordinatorSignature || 'Event Coordinator',
+        hodSignature: existingReportData.hodSignature || 'Head of the Department'
+      };
+
+      // 5. Compile exact PDF and editable Word (.docx) from the Original SRIT Event Report Template
+      const [pdfBuffer, docxBuffer] = await Promise.all([
+        buildEventReportPdfBuffer(nextReportData),
+        Promise.resolve(buildEventReportDocxBuffer(nextReportData))
+      ]);
+
+      const pageLayout = paginateEventReport(nextReportData, normalizedMapping);
+      const baseName = String(nextReportData.title || 'CSE-STIC Event Report')
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const safeDiskStem =
+        baseName
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .replace(/_+/g, '_')
+          .replace(/^_|_$/g, '')
+          .slice(0, 60) || 'CSE_STIC_Event_Report';
+
+      const stamp = Date.now();
+      const pdfDiskName = `${safeDiskStem}_${stamp}.pdf`;
+      const docxDiskName = `${safeDiskStem}_${stamp}.docx`;
+      const pdfDisplayName = `${baseName || 'CSE-STIC Event Report'}.pdf`;
+      const docxDisplayName = `${baseName || 'CSE-STIC Event Report'}.docx`;
+
+      const [pdfUrl, docxUrl] = await Promise.all([
+        saveBufferFile(pdfBuffer, pdfDiskName, 'generated', { keepLocal: true }),
+        saveBufferFile(docxBuffer, docxDiskName, 'generated', { keepLocal: true })
+      ]);
+
+      const transferSignature = crypto
+        .createHash('sha256')
+        .update(pdfBuffer)
+        .digest('hex')
+        .slice(0, 16);
+
+      cleanupRequestFiles(req);
+
+      logActivity(req, {
+        department: 'Content & Documentation',
+        action: 'AI Generated',
+        change: `Generated SRIT Event Report "${nextReportData.title || 'Untitled'}" via STIC AI (${pageLayout.totalPages} pages)`
+      });
+
+      return res.json({
+        success: true,
+        data: {
+          assistantReply:
+            aiOut?.assistantReply ||
+            'I have prepared your event report using the original SRIT Event Report Template.',
+          missingFields: Array.isArray(aiOut?.missingFields) ? aiOut.missingFields.filter(Boolean) : [],
+          placementsSummary,
+          reportData: nextReportData,
+          pageCount: pageLayout.totalPages,
+          transferSignature,
+          compiledPdf: {
+            title: nextReportData.title || 'CSE-STIC Event Report',
+            file_name: pdfDisplayName,
+            disk_file_name: pdfDiskName,
+            file_size: pdfBuffer.length,
+            file_type: 'pdf',
+            download_url: pdfUrl,
+            api_download_url: `/api/ai/generated/${encodeURIComponent(pdfDiskName)}?name=${encodeURIComponent(pdfDisplayName)}`
+          },
+          compiledDocx: {
+            title: nextReportData.title || 'CSE-STIC Event Report',
+            file_name: docxDisplayName,
+            disk_file_name: docxDiskName,
+            file_size: docxBuffer.length,
+            file_type: 'docx',
+            download_url: docxUrl,
+            api_download_url: `/api/ai/generated/${encodeURIComponent(docxDiskName)}?name=${encodeURIComponent(docxDisplayName)}`
+          }
+        }
+      });
+    } catch (err) {
+      cleanupRequestFiles(req);
+      console.error('[CONVERSE EVENT REPORT ERROR]', err);
+      return res.status(500).json({
+        success: false,
+        message: err.message || 'STIC AI failed to generate the event report.'
+      });
+    }
+  }
+);
+
+// POST /api/ai/transfer-to-program — Transfer EXACT completed document (no regeneration) into Program Documents
+router.post('/transfer-to-program', requireAuth, async (req, res) => {
+  try {
+    const {
+      program_id = null,
+      title = '',
+      compiledPdf = null,
+      compiledDocx = null,
+      reportData = null,
+      outcomeMapping = null,
+      transferSignature = ''
+    } = req.body || {};
+
+    if (!compiledPdf || (!compiledPdf.disk_file_name && !compiledPdf.download_url)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Generate an event report first before transferring to Program Documents.'
+      });
+    }
+
+    const progId = program_id && String(program_id) !== '__general__' ? Number(program_id) : null;
+    const cleanTitle = String(title || compiledPdf.title || reportData?.title || 'CSE-STIC Event Report').trim();
+    const sigTag = transferSignature ? `[ref:${String(transferSignature).slice(0, 24)}]` : '';
+
+    // Prevent accidental duplicate transfers of the exact same completed document to the same Program
+    if (sigTag) {
+      const dupQuery = progId
+        ? db.prepare('SELECT id, title, file_name FROM documents WHERE program_id = ? AND description LIKE ? LIMIT 1')
+        : db.prepare('SELECT id, title, file_name FROM documents WHERE program_id IS NULL AND description LIKE ? LIMIT 1');
+      const dup = progId ? await dupQuery.get(progId, `%${sigTag}%`) : await dupQuery.get(`%${sigTag}%`);
+      if (dup) {
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_TRANSFER',
+          message: `"${dup.file_name || dup.title}" has already been transferred to this Program.`,
+          existingDoc: dup
+        });
+      }
+    }
+
+    // Locate EXACT compiled PDF bytes on disk (or fallback cloud fetch) — NEVER regenerate
+    const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+    let exactPdfBuffer = null;
+    if (compiledPdf.disk_file_name) {
+      const localPath = path.join(uploadsDir, 'generated', path.basename(compiledPdf.disk_file_name));
+      if (fs.existsSync(localPath)) {
+        exactPdfBuffer = fs.readFileSync(localPath);
+      }
+    }
+    if (!exactPdfBuffer && typeof compiledPdf.download_url === 'string') {
+      if (compiledPdf.download_url.startsWith('/uploads/')) {
+        const p = path.join(uploadsDir, compiledPdf.download_url.replace('/uploads/', ''));
+        if (fs.existsSync(p)) exactPdfBuffer = fs.readFileSync(p);
+      } else if (/^https?:\/\//i.test(compiledPdf.download_url)) {
+        const fetched = await fetch(compiledPdf.download_url);
+        if (fetched.ok) exactPdfBuffer = Buffer.from(await fetched.arrayBuffer());
+      }
+    }
+
+    if (!exactPdfBuffer || exactPdfBuffer.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Compiled report file could not be located on server storage. Please click Generate Report again.'
+      });
+    }
+
+    const displayName = compiledPdf.file_name || `${cleanTitle.replace(/[\\/:*?"<>|]/g, '_')}.pdf`;
+    const safeDiskBase = String(path.basename(displayName, '.pdf'))
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 72) || 'STIC_Event_Report';
+    const permPdfName = `${safeDiskBase}-${Date.now()}.pdf`;
+    const persistedPdfUrl = await saveBufferFile(exactPdfBuffer, permPdfName, 'documents', { keepLocal: true });
+
+    // Preserve optional editable DOCX snapshot in drafts table linked cleanly so document stays editable too
+    if (reportData) {
+      try {
+        const serializedOutcome = JSON.stringify(normalizeOutcomeMapping(outcomeMapping || reportData.outcomeMapping));
+        await db.prepare(`
+          INSERT INTO document_drafts (
+            program_id, title, category, output_format, matter,
+            outcome_mapping, report_data, generated_result, created_by, updated_by
+          ) VALUES (?, ?, 'Event Report Template', 'pdf', ?, ?, ?, ?, ?, ?)
+        `).run(
+          progId,
+          cleanTitle,
+          `Transferred to Program Documents ${sigTag}`.trim(),
+          serializedOutcome,
+          JSON.stringify(reportData),
+          JSON.stringify({ compiledPdf, compiledDocx }),
+          req.user.username || 'admin',
+          req.user.username || 'admin'
+        );
+      } catch {}
+    }
+
+    const descText = `Completed SRIT Event Report transferred from STIC AI ${sigTag}`.trim();
+    const serializedOutcome = outcomeMapping ? JSON.stringify(normalizeOutcomeMapping(outcomeMapping)) : null;
+
+    const insertRes = await db.prepare(`
+      INSERT INTO documents (
+        program_id, title, description, file_url, file_name,
+        file_size, file_type, category, outcome_mapping, uploaded_by, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, 'pdf', 'Report', ?, ?, 0)
+    `).run(
+      progId,
+      cleanTitle,
+      descText,
+      persistedPdfUrl,
+      displayName,
+      exactPdfBuffer.length,
+      serializedOutcome,
+      req.user.username || 'admin'
+    );
+
+    const createdDoc = await db.prepare(`
+      SELECT d.*, p.name as program_name, p.program_code
+      FROM documents d
+      LEFT JOIN programs p ON d.program_id = p.id
+      WHERE d.id = ?
+    `).get(insertRes.lastInsertRowid);
+
+    logActivity(req, {
+      department: 'Content & Documentation',
+      action: 'Transferred',
+      change: `Transferred completed Event Report "${cleanTitle}" (${displayName}) to Program Documents`,
+      new_value: createdDoc
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `Exact completed report "${displayName}" transferred to Program Documents!`,
+      data: createdDoc
+    });
+  } catch (err) {
+    console.error('[TRANSFER TO PROGRAM ERROR]', err);
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to transfer report to Program Documents.'
+    });
   }
 });
 

@@ -2349,6 +2349,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
+  converseEventReport: (formData) =>
+    request('/ai/converse-event-report', {
+      method: 'POST',
+      body: formData
+    }),
+  transferReportToProgram: (payload) =>
+    request('/ai/transfer-to-program', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
 
   // Document Drafts (persist report state & Outcome Mapping)
   getDocumentDrafts: (programId) =>

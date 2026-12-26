@@ -836,15 +836,19 @@ export default function ProgramDetailView({ programId, onBack, showToast, allMem
                       <td style={{ fontSize: '0.8rem' }}>{doc.created_at ? doc.created_at.split(' ')[0] : 'N/A'}</td>
                       <td>
                         <div style={{ display: 'flex', gap: '6px' }}>
-                          <a
-                            href={doc.file_url}
-                            download={doc.file_name}
+                          <button
+                            type="button"
                             className="btn btn-secondary btn-sm"
-                            target="_blank"
-                            rel="noreferrer"
+                            onClick={async () => {
+                              try {
+                                await api.downloadDocumentById(doc);
+                              } catch (err) {
+                                if (showToast) showToast('error', 'Download Failed', err.message || 'Could not download report.');
+                              }
+                            }}
                           >
                             <Download size={13} /> Download
-                          </a>
+                          </button>
                           <button
                             className="btn btn-danger btn-sm"
                             onClick={() => handleDeleteDoc(doc.id)}

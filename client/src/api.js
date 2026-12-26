@@ -2151,6 +2151,71 @@ export const api = {
     const blob = await res.blob();
     return URL.createObjectURL(blob);
   },
+  downloadBinaryFile: async (url, fileName, { fallbackUrl = '', expectPdf = false } = {}) => {
+    const token = authState.getToken();
+    const tryFetch = async (targetUrl) => {
+      if (!targetUrl) throw new Error('Download URL missing.');
+      const isSameApi = targetUrl.startsWith('/api/') || targetUrl.startsWith(API_BASE);
+      const res = await fetch(targetUrl, {
+        headers: isSameApi && token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!res.ok) {
+        let msg = `Download failed (${res.status})`;
+        try {
+          const j = await res.json();
+          if (j?.message) msg = j.message;
+        } catch {}
+        throw new Error(msg);
+      }
+      const arr = await res.arrayBuffer();
+      if (!arr || arr.byteLength === 0) {
+        throw new Error('Downloaded file is empty.');
+      }
+      const bytes = new Uint8Array(arr);
+      if (expectPdf || String(fileName || '').toLowerCase().endsWith('.pdf')) {
+        const isPdf = bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+        if (!isPdf) {
+          throw new Error('Server did not return a valid PDF file.');
+        }
+      }
+      const mime = String(fileName || '').toLowerCase().endsWith('.pdf')
+        ? 'application/pdf'
+        : String(fileName || '').toLowerCase().endsWith('.docx')
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : res.headers.get('content-type') || 'application/octet-stream';
+      return new Blob([bytes], { type: mime });
+    };
+
+    let blob;
+    try {
+      blob = await tryFetch(url);
+    } catch (primaryErr) {
+      if (fallbackUrl && fallbackUrl !== url) {
+        blob = await tryFetch(fallbackUrl);
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    const objUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objUrl;
+    link.download = fileName || 'STIC_Document';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    return true;
+  },
+  downloadDocumentById: async (doc) => {
+    if (!doc) throw new Error('Document details missing.');
+    const fileName = doc.file_name || `${doc.title || 'STIC_Document'}.${doc.file_type || 'pdf'}`;
+    const isPdf = String(fileName).toLowerCase().endsWith('.pdf') || String(doc.file_type || '').toLowerCase() === 'pdf';
+    return api.downloadBinaryFile(`${API_BASE}/documents/${doc.id}/open?download=1`, fileName, {
+      fallbackUrl: doc.file_url,
+      expectPdf: isPdf
+    });
+  },
   uploadDocument: (formData) =>
     request('/documents', {
       method: 'POST',

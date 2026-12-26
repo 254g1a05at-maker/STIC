@@ -156,7 +156,7 @@ async function saveUploadedFile(file, folderOverride = null, options = {}) {
 /**
  * Persist an in-memory Buffer (e.g. generated DOCX/PPTX/PDF) to Cloudinary if enabled, or local disk.
  */
-async function saveBufferFile(buffer, filename, folder = 'generated') {
+async function saveBufferFile(buffer, filename, folder = 'generated', options = {}) {
   const targetDir = path.join(uploadsBase, folder);
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -178,9 +178,11 @@ async function saveBufferFile(buffer, filename, folder = 'generated') {
     unique_filename: true
   });
 
-  try {
-    fs.unlinkSync(diskPath);
-  } catch (e) {}
+  if (!options.keepLocal) {
+    try {
+      fs.unlinkSync(diskPath);
+    } catch (e) {}
+  }
 
   return result.secure_url;
 }

@@ -263,19 +263,26 @@ async function buildEventReportPdfBuffer(reportData = {}) {
     if (!src) return null;
     if (embeddedImagesCache.has(src)) return embeddedImagesCache.get(src);
     const resolved = resolvedMap.get(src) || resolveImageSourceBuffer(src);
-    if (!resolved) return null;
+    if (!resolved || !resolved.buffer || resolved.buffer.length < 16) return null;
+    const buf = resolved.buffer;
+    const isPngMagic = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const isJpgMagic = buf[0] === 0xff && buf[1] === 0xd8;
+    let emb = null;
     try {
-      const emb =
-        resolved.ext === 'png'
-          ? await pdfDoc.embedPng(resolved.buffer)
-          : (resolved.ext === 'jpg' || resolved.ext === 'jpeg')
-          ? await pdfDoc.embedJpg(resolved.buffer)
-          : null;
-      embeddedImagesCache.set(src, emb);
-      return emb;
+      if (isPngMagic) {
+        emb = await pdfDoc.embedPng(buf);
+      } else if (isJpgMagic) {
+        emb = await pdfDoc.embedJpg(buf);
+      } else if (resolved.ext === 'png') {
+        emb = await pdfDoc.embedPng(buf).catch(() => pdfDoc.embedJpg(buf).catch(() => null));
+      } else if (resolved.ext === 'jpg' || resolved.ext === 'jpeg') {
+        emb = await pdfDoc.embedJpg(buf).catch(() => pdfDoc.embedPng(buf).catch(() => null));
+      }
     } catch {
-      return null;
+      emb = null;
     }
+    embeddedImagesCache.set(src, emb);
+    return emb;
   };
 
   // Preload uploaded PDF attachments for lossless vector pdfDoc.embedPage(...)

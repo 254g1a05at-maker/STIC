@@ -977,8 +977,10 @@ async function resolveDocumentBuffer(doc) {
     } catch (e) {
       console.error('[DOCUMENT CLOUD FETCH ERROR]', e.message);
     }
-  } else if (doc.file_url.startsWith('/uploads/')) {
-    const rel = doc.file_url.replace('/uploads/', '');
+  } else if (doc.file_url.startsWith('/uploads/') || doc.file_url.includes('/api/ai/generated/')) {
+    const rel = doc.file_url.startsWith('/uploads/')
+      ? doc.file_url.replace('/uploads/', '')
+      : `generated/${decodeURIComponent(doc.file_url.split('/api/ai/generated/')[1].split('?')[0])}`;
     const candidates = [
       path.join(uploadsBase, rel),
       path.join(uploadsBase, 'documents', path.basename(rel)),
@@ -1264,7 +1266,7 @@ function extractPptxRichPreview(buffer) {
   };
 }
 
-// GET /api/documents/:id/open — serve file inline so clicking opens cleanly
+// GET /api/documents/:id/open — serve file inline or as attachment download
 router.get('/:id/open', requireAuth, async (req, res) => {
   try {
     const docId = Number(req.params.id);
@@ -1274,14 +1276,17 @@ router.get('/:id/open', requireAuth, async (req, res) => {
     }
 
     const buffer = await resolveDocumentBuffer(doc);
-    if (!buffer) {
+    if (!buffer || buffer.length === 0) {
       return res.status(404).json({ success: false, message: 'Document file not found in storage.' });
     }
 
     const mimeType = getMimeType(doc.file_type || doc.file_name);
-    const safeName = (doc.file_name || 'document').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeName = (doc.file_name || 'document').replace(/[^a-zA-Z0-9._ -]/g, '_');
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
     res.setHeader('Content-Type', mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'no-store');
     return res.send(buffer);
   } catch (err) {
     console.error('[DOCUMENT OPEN ERROR]', err);

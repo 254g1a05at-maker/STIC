@@ -3386,7 +3386,33 @@ html[data-template-expanded="true"] .main-content {
   border-color: var(--glass-border-subtle);
 }
 
-[data-ui-style="liquid"] .doc-live-a4-paper {
+[data-ui-style="liquid"] .doc-live-a4-paper,
+[data-ui-style="liquid"] .program-doc-a4-sheet {
   background: #ffffff !important;
   color: #0f172a !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16) !important;
+}
+
+[data-ui-style="liquid"] .program-doc-paper-stage {
+  background: #e2e8f0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .program-doc-paper-stage {
+  background: #1e2430 !important;
+}
+
+[data-ui-style="liquid"] .save-report-dropdown-menu {
+  background: rgba(255, 255, 255, 0.97) !important;
+  backdrop-filter: blur(22px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+}
+
+[data-ui-style="liquid"][data-theme="dark"] .save-report-dropdown-menu {
+  background: rgba(18, 22, 32, 0.97) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
 }

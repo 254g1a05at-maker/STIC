@@ -35,7 +35,10 @@ import {
   Maximize2,
   Minimize2,
   Table as TableIcon,
-  Files
+  Files,
+  Search,
+  ChevronDown,
+  Check
 } from 'lucide-react';
 import { api } from '../api';
 import RichA4EditorBlock from './RichA4EditorBlock';
@@ -83,6 +86,14 @@ export default function EventReportTemplateEditor({
   const [lastExportResult, setLastExportResult] = useState(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [savingToDocs, setSavingToDocs] = useState(false);
+
+  // Searchable "Save Report" Popup State (opens automatically after PDF generation)
+  const [isSaveReportOpen, setIsSaveReportOpen] = useState(false);
+  const [saveReportExport, setSaveReportExport] = useState(null);
+  const [saveEventId, setSaveEventId] = useState('');
+  const [saveEventSearch, setSaveEventSearch] = useState('');
+  const [isEventDropdownOpen, setIsEventDropdownOpen] = useState(false);
+  const saveEventBoxRef = useRef(null);
 
   // Stic AI Template Assistant (inline collapsible bar)
   const [showAiAssist, setShowAiAssist] = useState(false);
@@ -725,24 +736,49 @@ export default function EventReportTemplateEditor({
   };
 
   // Generate Report / Download PDF / Download Word (.docx)
-  const handleExportReport = async (format, { openPreview = false, triggerDownload = true } = {}) => {
+  const formatEventPdfFileName = (eventName) => {
+    const clean = String(eventName || reportData.title || 'CSE-STIC Event Report')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return `${clean || 'CSE-STIC Event Report'}.pdf`;
+  };
+
+  const openSaveReportPopup = (exportedData) => {
+    const preMatchedEvent =
+      (allPrograms || []).find((p) => String(p.id) === String(selectedProgramId)) ||
+      (allPrograms || []).find(
+        (p) => reportData.title?.trim() && String(p.name || '').trim().toLowerCase() === reportData.title.trim().toLowerCase()
+      ) ||
+      null;
+    setSaveReportExport(exportedData || lastExportResult || null);
+    setSaveEventId(preMatchedEvent ? String(preMatchedEvent.id) : '');
+    setSaveEventSearch('');
+    setIsEventDropdownOpen(false);
+    setIsSaveReportOpen(true);
+  };
+
+  const handleExportReport = async (format, { openPreview = false, triggerDownload = true, openSaveModal = true } = {}) => {
     try {
       setExportingFormat(format);
+      const selectedEv = (allPrograms || []).find((p) => String(p.id) === String(selectedProgramId));
       const res = await api.exportEventReport({
         reportData: { ...reportData, outcomeMapping: normalizedMapping },
         format,
-        outcomeMapping: normalizedMapping
+        outcomeMapping: normalizedMapping,
+        desiredFileName: selectedEv?.name || reportData.title || ''
       });
       const exported = res?.data;
       setLastExportResult(exported);
 
-      if (triggerDownload && exported?.download_url) {
-        const link = document.createElement('a');
-        link.href = exported.download_url;
-        link.download = exported.file_name || `STIC_Event_Report.${format}`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+      if (triggerDownload && exported) {
+        const dlName = format === 'pdf' && selectedEv?.name
+          ? formatEventPdfFileName(selectedEv.name)
+          : (exported.file_name || `STIC_Event_Report.${format}`);
+        await api.downloadBinaryFile(exported.api_download_url || exported.download_url, dlName, {
+          fallbackUrl: exported.download_url,
+          expectPdf: format === 'pdf'
+        });
       }
 
       if (openPreview) {
@@ -750,7 +786,7 @@ export default function EventReportTemplateEditor({
       }
 
       if (dirty) {
-        await persistDraft({ silent: true });
+        persistDraft({ silent: true }).catch(() => {});
       }
 
       if (showToast) {
@@ -760,9 +796,13 @@ export default function EventReportTemplateEditor({
           `Compiled ${exported?.file_name || format.toUpperCase()} matching the SRIT master template.`
         );
       }
+
+      if (format === 'pdf' && openSaveModal && exported) {
+        openSaveReportPopup(exported);
+      }
       return exported;
     } catch (err) {
-      if (showToast) showToast('error', 'Export Failed', err.message);
+      if (showToast) showToast('error', 'Export Failed', err.message || 'Could not compile or download the file.');
       return null;
     } finally {
       setExportingFormat('');
@@ -770,36 +810,57 @@ export default function EventReportTemplateEditor({
   };
 
   const handleGenerateCompleteReport = async () => {
-    await persistDraft({ silent: true });
-    await handleExportReport('pdf', { openPreview: true, triggerDownload: false });
+    persistDraft({ silent: true }).catch(() => {});
+    await handleExportReport('pdf', { openPreview: true, triggerDownload: false, openSaveModal: true });
+  };
+
+  const handleConfirmSaveReportModal = async () => {
+    const selectedEvent = (allPrograms || []).find((p) => String(p.id) === String(saveEventId));
+    if (!selectedEvent) {
+      if (showToast) showToast('error', 'Select Event', 'Please choose an event from the Select Event dropdown.');
+      return;
+    }
+
+    let targetExport = saveReportExport || lastExportResult;
+    if (!targetExport) {
+      targetExport = await handleExportReport('pdf', { openPreview: false, triggerDownload: false, openSaveModal: false });
+    }
+    if (!targetExport) return;
+
+    const finalPdfName = formatEventPdfFileName(selectedEvent.name);
+    try {
+      setSavingToDocs(true);
+      await api.saveGeneratedDocumentToProgram({
+        title: selectedEvent.name,
+        description: `Event Report PDF (${mappingSelectedCount} Outcome Mapping cells)`,
+        file_url: targetExport.download_url || targetExport.api_download_url,
+        file_name: finalPdfName,
+        file_size: targetExport.file_size,
+        file_type: 'pdf',
+        category: 'Report',
+        program_id: Number(selectedEvent.id),
+        outcome_mapping: normalizedMapping
+      });
+      setSelectedProgramId(String(selectedEvent.id));
+      if (onSavedToProgramDocs) await onSavedToProgramDocs();
+      setIsSaveReportOpen(false);
+      if (showToast) {
+        showToast('success', 'Report Saved', `Saved "${finalPdfName}" under ${selectedEvent.name} in Program Documentation.`);
+      }
+    } catch (err) {
+      if (showToast) showToast('error', 'Save Report Failed', err.message || 'Could not save report under event.');
+    } finally {
+      setSavingToDocs(false);
+    }
   };
 
   const handleSaveExportToProgramDocs = async () => {
     let targetExport = lastExportResult;
     if (!targetExport) {
-      targetExport = await handleExportReport('pdf', { openPreview: false, triggerDownload: false });
+      targetExport = await handleExportReport('pdf', { openPreview: false, triggerDownload: false, openSaveModal: false });
     }
     if (!targetExport) return;
-    try {
-      setSavingToDocs(true);
-      await api.saveGeneratedDocumentToProgram({
-        title: reportData.title?.trim() || 'CSE-STIC Event Report',
-        description: `6-Page Event Report (${mappingSelectedCount} Outcome Mapping cells)`,
-        file_url: targetExport.download_url,
-        file_name: targetExport.file_name,
-        file_size: targetExport.file_size,
-        file_type: targetExport.file_type,
-        category: 'Report',
-        program_id: selectedProgramId && selectedProgramId !== '__general__' ? Number(selectedProgramId) : null,
-        outcome_mapping: normalizedMapping
-      });
-      if (onSavedToProgramDocs) await onSavedToProgramDocs();
-      if (showToast) showToast('success', 'Saved to Program Documents', 'Event Report archived in Program Documents.');
-    } catch (err) {
-      if (showToast) showToast('error', 'Archive Save Failed', err.message);
-    } finally {
-      setSavingToDocs(false);
-    }
+    openSaveReportPopup(targetExport);
   };
 
   return (
@@ -1733,6 +1794,170 @@ export default function EventReportTemplateEditor({
           </div>
         </div>
       )}
+
+      {/* ==================== SAVE REPORT WITH EVENT SELECTION POPUP ==================== */}
+      {isSaveReportOpen && (() => {
+        const filteredEvents = (allPrograms || []).filter((p) => {
+          const q = saveEventSearch.trim().toLowerCase();
+          if (!q) return true;
+          const haystack = `${p.name || ''} ${p.program_code || ''}`.toLowerCase();
+          return haystack.includes(q);
+        });
+        const selectedEv = (allPrograms || []).find((p) => String(p.id) === String(saveEventId)) || null;
+        const previewFilename = selectedEv ? formatEventPdfFileName(selectedEv.name) : formatEventPdfFileName(reportData.title);
+
+        return (
+          <div
+            className="modal-overlay"
+            style={{ zIndex: 1400 }}
+            data-testid="save-report-modal"
+            onClick={() => !savingToDocs && setIsSaveReportOpen(false)}
+          >
+            <div
+              className="modal-card save-report-modal-card"
+              style={{ maxWidth: '480px', width: '94vw', overflow: 'visible' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <FolderUp size={18} color="#ea580c" />
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.04rem' }}>Save Report</h3>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      Save generated PDF under an event in Program Documentation
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  disabled={savingToDocs}
+                  onClick={() => setIsSaveReportOpen(false)}
+                  aria-label="Close Save Report"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px', overflow: 'visible' }}>
+                <div className="form-group" ref={saveEventBoxRef} style={{ position: 'relative' }}>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Select Event *
+                  </label>
+                  <button
+                    type="button"
+                    className="form-control save-report-select-trigger"
+                    data-testid="save-report-event-combobox"
+                    onClick={() => setIsEventDropdownOpen((v) => !v)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      textAlign: 'left',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {selectedEv
+                        ? `${selectedEv.name}${selectedEv.program_code ? ` (${selectedEv.program_code})` : ''}`
+                        : '-- Choose an Event --'}
+                    </span>
+                    <ChevronDown size={15} />
+                  </button>
+
+                  {isEventDropdownOpen && (
+                    <div
+                      className="save-report-dropdown-menu"
+                      data-testid="save-report-dropdown-menu"
+                    >
+                      <div className="save-report-search-wrap">
+                        <Search size={14} color="var(--text-subtle)" />
+                        <input
+                          type="text"
+                          autoFocus
+                          className="save-report-search-input"
+                          data-testid="save-report-event-search"
+                          placeholder="Search events by name or code..."
+                          value={saveEventSearch}
+                          onChange={(e) => setSaveEventSearch(e.target.value)}
+                        />
+                      </div>
+                      <div className="save-report-options-list">
+                        {filteredEvents.length === 0 ? (
+                          <div className="save-report-empty-opt">No matching events found</div>
+                        ) : (
+                          filteredEvents.map((ev) => {
+                            const active = String(ev.id) === String(saveEventId);
+                            return (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                className={`save-report-option-btn ${active ? 'is-selected' : ''}`}
+                                data-testid={`save-report-event-opt-${ev.id}`}
+                                onClick={() => {
+                                  setSaveEventId(String(ev.id));
+                                  setIsEventDropdownOpen(false);
+                                }}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="save-report-event-name" style={{ fontWeight: 600, fontSize: '0.84rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {ev.name}
+                                  </div>
+                                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                    {ev.program_code || 'Event'} {ev.event_date ? `· ${ev.event_date}` : ''}
+                                  </div>
+                                </div>
+                                {active && <Check size={14} color="#ea580c" />}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    PDF Filename
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    className="form-control"
+                    data-testid="save-report-filename-preview"
+                    value={previewFilename}
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={savingToDocs}
+                  onClick={() => setIsSaveReportOpen(false)}
+                  data-testid="save-report-cancel-btn"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={savingToDocs || !selectedEv}
+                  onClick={handleConfirmSaveReportModal}
+                  data-testid="save-report-confirm-btn"
+                >
+                  <Save size={14} />
+                  <span>{savingToDocs ? 'Saving...' : 'Save'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

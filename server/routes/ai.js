@@ -1601,6 +1601,32 @@ router.post('/save-generated-document', requireAuth, async (req, res) => {
     const progId = program_id ? Number(program_id) : null;
     const serializedOutcome = outcome_mapping ? JSON.stringify(normalizeOutcomeMapping(outcome_mapping)) : null;
 
+    // Ensure a permanently archived copy lives under /uploads/documents (separate from temp /uploads/generated)
+    let persistedFileUrl = file_url;
+    try {
+      const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+      let srcDiskPath = null;
+      if (typeof file_url === 'string' && file_url.startsWith('/uploads/')) {
+        const candidate = path.join(uploadsDir, file_url.replace('/uploads/', ''));
+        if (fs.existsSync(candidate)) srcDiskPath = candidate;
+      } else if (typeof file_url === 'string' && file_url.includes('/api/ai/generated/')) {
+        const rawFn = decodeURIComponent(file_url.split('/api/ai/generated/')[1].split('?')[0]);
+        const candidate = path.join(uploadsDir, 'generated', path.basename(rawFn));
+        if (fs.existsSync(candidate)) srcDiskPath = candidate;
+      }
+      if (srcDiskPath) {
+        const buf = fs.readFileSync(srcDiskPath);
+        const ext = path.extname(file_name || srcDiskPath).toLowerCase() || `.${file_type || 'pdf'}`;
+        const safeBase = String(path.basename(file_name || cleanTitle, ext))
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 80) || 'STIC_Event_Report';
+        const permFilename = `${safeBase}-${Date.now()}${ext}`;
+        persistedFileUrl = await saveBufferFile(buf, permFilename, 'documents', { keepLocal: true });
+      }
+    } catch (copyErr) {
+      console.warn('[ARCHIVE COPY FALLBACK]', copyErr.message);
+    }
+
     const result = await db.prepare(`
       INSERT INTO documents (
         program_id, title, description, file_url, file_name,
@@ -1610,7 +1636,7 @@ router.post('/save-generated-document', requireAuth, async (req, res) => {
       progId,
       cleanTitle,
       description ? String(description).trim() : 'Generated using Stic AI',
-      file_url,
+      persistedFileUrl,
       file_name,
       Number(file_size) || 0,
       file_type,
@@ -1835,7 +1861,7 @@ router.post('/inspect-pdf', requireAuth, upload.single('pdf'), async (req, res) 
 // POST /api/ai/export-event-report — Compile faithful A4 PDF or editable Word (.docx)
 router.post('/export-event-report', requireAuth, async (req, res) => {
   try {
-    const { reportData = {}, format = 'pdf', outcomeMapping = null } = req.body || {};
+    const { reportData = {}, format = 'pdf', outcomeMapping = null, desiredFileName = '' } = req.body || {};
     const cleanFormat = String(format || 'pdf').toLowerCase() === 'docx' ? 'docx' : 'pdf';
     const mergedData = {
       ...reportData,
@@ -1847,11 +1873,18 @@ router.post('/export-event-report', requireAuth, async (req, res) => {
         ? await buildEventReportPdfBuffer(mergedData)
         : buildEventReportDocxBuffer(mergedData);
 
-    const safeBase = String(mergedData.title || 'STIC_Event_Report')
+    const baseSource = String(desiredFileName || mergedData.title || 'STIC_Event_Report')
+      .replace(/\.(pdf|docx)$/i, '')
+      .trim();
+    const safeBase = baseSource
       .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 48) || 'STIC_Event_Report';
-    const filename = `${safeBase}_${Date.now()}.${cleanFormat}`;
-    const downloadUrl = await saveBufferFile(outputBuffer, filename, 'generated');
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 64) || 'STIC_Event_Report';
+    const diskFilename = `${safeBase}_${Date.now()}.${cleanFormat}`;
+    const displayFilename = `${safeBase}.${cleanFormat}`;
+    const downloadUrl = await saveBufferFile(outputBuffer, diskFilename, 'generated', { keepLocal: true });
+    const apiDownloadUrl = `/api/ai/generated/${encodeURIComponent(diskFilename)}?name=${encodeURIComponent(displayFilename)}`;
 
     logActivity(req, {
       department: 'Content & Documentation',
@@ -1864,10 +1897,12 @@ router.post('/export-event-report', requireAuth, async (req, res) => {
       message: `Event Report ${cleanFormat.toUpperCase()} ready!`,
       data: {
         title: mergedData.title || 'STIC Event Report',
-        file_name: filename,
+        file_name: displayFilename,
+        disk_file_name: diskFilename,
         file_size: outputBuffer.length,
         file_type: cleanFormat,
-        download_url: downloadUrl
+        download_url: downloadUrl,
+        api_download_url: apiDownloadUrl
       }
     });
   } catch (err) {
@@ -1876,6 +1911,37 @@ router.post('/export-event-report', requireAuth, async (req, res) => {
       success: false,
       message: err.message || 'Failed to export Event Report.'
     });
+  }
+});
+
+// GET /api/ai/generated/:filename — Authenticated reliable binary download endpoint
+router.get('/generated/:filename', requireAuth, async (req, res) => {
+  try {
+    const safeFile = path.basename(String(req.params.filename || ''));
+    if (!safeFile || safeFile.includes('..')) {
+      return res.status(400).json({ success: false, message: 'Invalid filename.' });
+    }
+    const generatedPath = path.join(__dirname, '..', '..', 'uploads', 'generated', safeFile);
+    if (!fs.existsSync(generatedPath)) {
+      return res.status(404).json({ success: false, message: 'Generated file not found on server.' });
+    }
+    const buffer = fs.readFileSync(generatedPath);
+    const ext = path.extname(safeFile).replace('.', '').toLowerCase();
+    const mime = ext === 'pdf'
+      ? 'application/pdf'
+      : ext === 'docx'
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      : 'application/octet-stream';
+    const requestedName = path.basename(String(req.query.name || safeFile)).replace(/[^a-zA-Z0-9._ -]/g, '_') || safeFile;
+
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Content-Disposition', `attachment; filename="${requestedName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(buffer);
+  } catch (err) {
+    console.error('[DOWNLOAD GENERATED ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to download generated document.' });
   }
 });
 

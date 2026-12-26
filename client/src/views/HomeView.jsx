@@ -160,6 +160,7 @@ export default function HomeView({
   const [outcomeForm, setOutcomeForm] = useState({ label: '', score: 90, kpi: '', detail: '' });
 
   const [savingContent, setSavingContent] = useState(false);
+  const [navHidden, setNavHidden] = useState(false);
 
   const heroFileRef = useRef(null);
   const visionMissionRef = useRef(null);
@@ -279,6 +280,39 @@ export default function HomeView({
       window.removeEventListener('focus', syncGalleryPhotos);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       clearInterval(pollTimer);
+    };
+  }, []);
+
+  // Scroll-based auto-hide for homepage top navigation bar (desktop & mobile)
+  useEffect(() => {
+    let lastY = Math.max(window.scrollY || 0, document.documentElement?.scrollTop || 0, 0);
+    let rafId = null;
+
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const currentY = Math.max(window.scrollY || 0, document.documentElement?.scrollTop || 0, 0);
+        if (currentY <= 48) {
+          setNavHidden(false);
+          lastY = currentY;
+          return;
+        }
+        const delta = currentY - lastY;
+        if (delta > 10) {
+          setNavHidden(true);
+          lastY = currentY;
+        } else if (delta < -10) {
+          setNavHidden(false);
+          lastY = currentY;
+        }
+      });
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
@@ -543,9 +577,12 @@ export default function HomeView({
       />
 
       {/* ================================================================ */}
-      {/* FLOATING STICKY LIQUID GLASS TOP NAVBAR                          */}
+      {/* FLOATING STICKY LIQUID GLASS TOP NAVBAR (AUTO-HIDE ON SCROLL)    */}
       {/* ================================================================ */}
-      <header className="home-sticky-navbar" data-testid="home-sticky-navbar">
+      <header
+        className={`home-sticky-navbar ${navHidden ? 'is-auto-hidden' : ''}`}
+        data-testid="home-sticky-navbar"
+      >
         <div className="home-navbar-left">
           <img
             src="/srit_logo_exact_dark.png"

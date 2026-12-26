@@ -654,13 +654,24 @@ export default function DocumentsView({
     setViewerData(null);
   };
 
-  const triggerDownload = (url, fileName) => {
-    const link = document.createElement('a');
-    link.href = url || generatedResult?.download_url;
-    link.download = fileName || generatedResult?.file_name || 'STIC_Document';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const triggerDownload = async (url, fileName) => {
+    const targetUrl = url || generatedResult?.download_url;
+    const targetName = fileName || generatedResult?.file_name || 'STIC_Document';
+    try {
+      await api.downloadBinaryFile(targetUrl, targetName, {
+        expectPdf: String(targetName).toLowerCase().endsWith('.pdf')
+      });
+    } catch (err) {
+      showToast('error', 'Download Failed', err.message || 'Could not download document.');
+    }
+  };
+
+  const handleSafeProgramDocDownload = async (doc) => {
+    try {
+      await api.downloadDocumentById(doc);
+    } catch (err) {
+      showToast('error', 'PDF Download Failed', err.message || 'Could not download document.');
+    }
   };
 
   const handleCopyText = () => {
@@ -1967,9 +1978,14 @@ export default function DocumentsView({
                           >
                             <Eye size={13} /> Open
                           </button>
-                          <a href={doc.file_url} download={doc.file_name} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleSafeProgramDocDownload(doc)}
+                            data-testid={`program-doc-download-${doc.id}`}
+                          >
                             <Download size={13} /> Download
-                          </a>
+                          </button>
                           <button className="btn btn-danger btn-sm" onClick={() => handleDeleteProgramDoc(doc.id)}>
                             <Trash2 size={13} />
                           </button>
@@ -2095,55 +2111,49 @@ export default function DocumentsView({
                     <ExternalLink size={14} /> Open Full Tab
                   </button>
                 )}
-                <a
-                  href={viewerBlobUrl || viewerDoc.file_url}
-                  download={viewerDoc.file_name}
+                <button
+                  type="button"
                   className="btn btn-primary btn-sm"
+                  onClick={() => handleSafeProgramDocDownload(viewerDoc)}
+                  data-testid="program-doc-viewer-download-btn"
                 >
                   <Download size={14} /> Download
-                </a>
+                </button>
                 <button className="btn-icon" onClick={closeViewer}><X size={16} /></button>
               </div>
             </div>
 
-            <div className="modal-body" style={{ padding: '18px', background: 'var(--bg-main)' }}>
+            <div className="modal-body program-doc-paper-stage" data-testid="program-doc-viewer-body">
               {viewerLoading ? (
-                <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <div style={{ padding: '60px 20px', textAlign: 'center', color: '#475569' }}>
                   Opening document...
                 </div>
               ) : viewerData?.previewType === 'pdf' || viewerData?.previewType === 'html' ? (
                 viewerBlobUrl ? (
-                  <iframe
-                    src={viewerBlobUrl}
-                    title={viewerDoc.file_name}
-                    style={{ width: '100%', height: '68vh', border: '1px solid var(--border-subtle)', borderRadius: '10px', background: '#ffffff' }}
-                  />
+                  <div className="program-doc-a4-sheet" data-testid="program-doc-paper-sheet">
+                    <iframe
+                      src={viewerBlobUrl}
+                      title={viewerDoc.file_name}
+                      style={{ width: '100%', height: '72vh', border: 'none', background: '#ffffff', display: 'block' }}
+                    />
+                  </div>
                 ) : (
-                  <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <div style={{ padding: '40px', textAlign: 'center', color: '#475569' }}>
                     Could not render inline preview. Click Download above.
                   </div>
                 )
               ) : viewerData?.previewType === 'image' ? (
-                <div style={{ textAlign: 'center' }}>
+                <div className="program-doc-a4-sheet" data-testid="program-doc-paper-sheet" style={{ textAlign: 'center', padding: '28px' }}>
                   <img
                     src={viewerBlobUrl || viewerDoc.file_url}
                     alt={viewerDoc.file_name}
-                    style={{ maxWidth: '100%', maxHeight: '68vh', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}
+                    style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: '4px', display: 'block', margin: '0 auto' }}
                   />
                 </div>
               ) : viewerData?.previewType === 'text' ? (
                 <div
-                  style={{
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '12px',
-                    padding: '24px',
-                    maxHeight: '65vh',
-                    overflowY: 'auto',
-                    fontSize: '0.92rem',
-                    lineHeight: 1.7,
-                    color: 'var(--text-main)'
-                  }}
+                  className="program-doc-a4-sheet program-doc-a4-word-body"
+                  data-testid="program-doc-paper-sheet"
                 >
                   {Array.isArray(viewerData.extractedImages) && viewerData.extractedImages.length > 0 && (
                     <div
@@ -2154,9 +2164,9 @@ export default function DocumentsView({
                         padding: '4px 10px',
                         marginBottom: '14px',
                         borderRadius: '999px',
-                        background: 'rgba(234, 88, 12, 0.14)',
-                        border: '1px solid rgba(234, 88, 12, 0.45)',
-                        color: '#ea580c',
+                        background: '#fff7ed',
+                        border: '1px solid rgba(234, 88, 12, 0.35)',
+                        color: '#c2410c',
                         fontSize: '0.76rem',
                         fontWeight: 700
                       }}
@@ -2173,12 +2183,12 @@ export default function DocumentsView({
                             <figure
                               key={`doc-img-${bIdx}`}
                               style={{
-                                margin: '6px 0',
+                                margin: '8px 0',
                                 textAlign: 'center',
-                                padding: '10px',
-                                borderRadius: '10px',
-                                background: 'var(--bg-main)',
-                                border: '1px solid rgba(234, 88, 12, 0.35)'
+                                padding: '8px',
+                                borderRadius: '4px',
+                                background: '#ffffff',
+                                border: '1px solid #e2e8f0'
                               }}
                             >
                               <img
@@ -2187,14 +2197,14 @@ export default function DocumentsView({
                                 style={{
                                   maxWidth: '100%',
                                   maxHeight: '460px',
-                                  borderRadius: '8px',
+                                  borderRadius: '2px',
                                   display: 'block',
                                   margin: '0 auto',
                                   objectFit: 'contain'
                                 }}
                               />
                               {block.name && (
-                                <figcaption style={{ marginTop: '6px', fontSize: '0.75rem', color: 'var(--text-subtle)' }}>
+                                <figcaption style={{ marginTop: '6px', fontSize: '0.75rem', color: '#475569' }}>
                                   {block.name}
                                 </figcaption>
                               )}
@@ -2207,9 +2217,9 @@ export default function DocumentsView({
                               key={`doc-hd-${bIdx}`}
                               style={{
                                 margin: '8px 0 2px',
-                                color: '#ea580c',
-                                fontWeight: 600,
-                                fontSize: '1.02rem'
+                                color: '#0f172a',
+                                fontWeight: 700,
+                                fontSize: '1.04rem'
                               }}
                             >
                               {block.text}
@@ -2217,18 +2227,18 @@ export default function DocumentsView({
                           );
                         }
                         return (
-                          <div key={`doc-txt-${bIdx}`} style={{ whiteSpace: 'pre-wrap' }}>
+                          <div key={`doc-txt-${bIdx}`} style={{ whiteSpace: 'pre-wrap', color: '#0f172a' }}>
                             {block.text}
                           </div>
                         );
                       })}
                     </div>
                   ) : (
-                    <div style={{ whiteSpace: 'pre-wrap' }}>{viewerData.extractedText}</div>
+                    <div style={{ whiteSpace: 'pre-wrap', color: '#0f172a' }}>{viewerData.extractedText}</div>
                   )}
                 </div>
               ) : (
-                <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <div style={{ padding: '40px', textAlign: 'center', color: '#475569' }}>
                   {viewerData?.errorMessage || 'Preview unavailable. Click Download above to open on your device.'}
                 </div>
               )}
